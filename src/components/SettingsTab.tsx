@@ -7,6 +7,7 @@ import {
   Lightbulb,
   Scale,
   Smartphone,
+  Sparkles,
   Trash2,
   Upload,
   Vibrate,
@@ -23,7 +24,7 @@ import {
   SCIENCE_PRINCIPLES_GUIDE,
   type ScienceGuideKey,
 } from '../constants/scienceGuides';
-import { ScienceInfoButton } from './ScienceInfoModal';
+import { ScienceInfoButton } from './ScienceInfoButton';
 import { playRestCompleteBeep, unlockAudioContext } from '../utils/audioAlert';
 
 export function SettingsTab() {
@@ -77,8 +78,143 @@ export function SettingsTab() {
     <div className="space-y-4 pb-6">
       <div>
         <h1 className="text-lg font-bold text-zinc-50">설정 & 백업</h1>
-        <p className="text-xs text-zinc-400">타이머 알림, 로컬 데이터 백업 및 리서치 기준 요약</p>
+        <p className="text-xs text-zinc-400">근비대 과학 해설집, 타이머 알림 및 로컬 데이터 백업</p>
       </div>
+
+      {/* Deep Research Science Principles Guide (Top Section above Backup/Restore) */}
+      <section className="rounded-3xl border border-zinc-800/90 bg-zinc-900/60 p-4 space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-zinc-200">
+            <BookOpen className="h-4 w-4 text-emerald-400" />
+            근비대 과학 핵심 해설집 (Deep Research 통합)
+          </h2>
+        </div>
+
+        {/* Quick Topic Modals */}
+        <div className="flex flex-wrap gap-1.5">
+          {(
+            [
+              { key: 'volumeLandmarks', label: 'MEV·MAV·MRV' },
+              { key: 'fractionalSets', label: '분수 세트' },
+              { key: 'proximityToFailure', label: 'RIR 가이드' },
+              { key: 'restIntervals', label: '휴식 시간' },
+              { key: 'sessionVolumeCap', label: '11세트 상한' },
+            ] as Array<{ key: ScienceGuideKey; label: string }>
+          ).map((item) => (
+            <ScienceInfoButton
+              key={item.key}
+              guideKey={item.key}
+              label={item.label}
+              compact
+            />
+          ))}
+        </div>
+
+        {/* 4 Expandable Academic Principle Cards */}
+        <div className="space-y-2.5">
+          {SCIENCE_PRINCIPLES_GUIDE.map((principle) => {
+            const isOpen = openPrincipleId === principle.id;
+            return (
+              <div
+                key={principle.id}
+                className="rounded-2xl border border-zinc-800/80 bg-zinc-950/75 overflow-hidden"
+              >
+                <button
+                  type="button"
+                  onClick={() => setOpenPrincipleId(isOpen ? null : principle.id)}
+                  aria-expanded={isOpen}
+                  className="flex w-full items-start justify-between gap-3 p-3.5 text-left active:bg-zinc-900/80 transition-colors"
+                >
+                  <div className="min-w-0">
+                    <div className="text-[10px] font-bold tracking-wide text-emerald-400">
+                      {principle.badge}
+                    </div>
+                    <div className="mt-1 text-[13px] font-bold text-zinc-100 leading-snug">
+                      {principle.title}
+                    </div>
+                  </div>
+                  {isOpen ? (
+                    <ChevronUp className="mt-1 h-4 w-4 shrink-0 text-zinc-400" />
+                  ) : (
+                    <ChevronDown className="mt-1 h-4 w-4 shrink-0 text-zinc-400" />
+                  )}
+                </button>
+
+                {isOpen && (
+                  <div className="border-t border-zinc-800/80 px-3.5 py-3 space-y-2.5 text-xs leading-relaxed">
+                    {/* 1. 한 줄 핵심 결론 */}
+                    <div className="rounded-xl border border-emerald-500/20 bg-zinc-900/80 p-2.5">
+                      <div className="flex items-center gap-1 text-[11px] font-bold text-emerald-400 mb-1">
+                        <Sparkles className="h-3 w-3 shrink-0" />
+                        한 줄 핵심 결론
+                      </div>
+                      <p className="text-zinc-100 leading-relaxed">{principle.oneLiner}</p>
+                    </div>
+
+                    {/* 2. 최신 메타분석 근거 */}
+                    <div className="rounded-xl border border-zinc-800/80 bg-zinc-900/40 p-2.5 text-zinc-300">
+                      <div className="font-bold text-[11px] text-zinc-200 mb-1">
+                        최신 메타분석 근거
+                      </div>
+                      <p className="leading-relaxed">{principle.evidence}</p>
+                    </div>
+
+                    {/* 3. 예외·주의 조건 */}
+                    <div className="rounded-xl border border-amber-500/20 bg-amber-950/15 p-2.5 text-zinc-300">
+                      <div className="flex items-center gap-1 text-[11px] font-bold text-amber-300 mb-1">
+                        <Scale className="h-3 w-3 shrink-0" />
+                        예외 · 주의 조건
+                      </div>
+                      <p className="leading-relaxed">{principle.nuance}</p>
+                    </div>
+
+                    {/* 4. 내 루틴 적용 알고리즘 */}
+                    <div className="rounded-xl border border-emerald-500/25 bg-emerald-950/20 p-2.5 text-zinc-200">
+                      <div className="flex items-center gap-1 text-[11px] font-bold text-emerald-300 mb-1">
+                        <Lightbulb className="h-3 w-3 shrink-0" />
+                        내 루틴 적용 알고리즘
+                      </div>
+                      <p className="leading-relaxed">{principle.actionPlan}</p>
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+
+        {/* Numeric Engine Rules Summary */}
+        <div className="rounded-2xl border border-zinc-800/70 bg-zinc-950/50 p-3 space-y-1.5 text-[11px] text-zinc-300 leading-relaxed">
+          <div className="font-bold text-zinc-200 mb-1">앱 내장 자동 계산 기준</div>
+          <p>
+            • <span className="font-semibold text-zinc-100">분수 볼륨 회계:</span> 주동근{' '}
+            {FRACTIONAL_SET_WEIGHTS.PRIMARY.toFixed(1)} / 협력근{' '}
+            {FRACTIONAL_SET_WEIGHTS.SECONDARY.toFixed(1)} (0–{FRACTIONAL_SET_WEIGHTS.MAX_EFFECTIVE_RIR} RIR 하드 세트만 합산)
+          </p>
+          <p>
+            • <span className="font-semibold text-zinc-100">세션당 상한선:</span> 동일 근육군 1회{' '}
+            {SESSION_VOLUME_CAP.SOFT_CAP}–{SESSION_VOLUME_CAP.HARD_CAP}세트 이하 권장 (주 2–3회 분배)
+          </p>
+          <p>
+            • <span className="font-semibold text-zinc-100">축하중 다관절:</span>{' '}
+            {EXERCISE_CATEGORY_RULES.axial_compound.recommendedRirMin}–
+            {EXERCISE_CATEGORY_RULES.axial_compound.recommendedRirMax} RIR · 휴식{' '}
+            {EXERCISE_CATEGORY_RULES.axial_compound.restRangeLabel}
+          </p>
+          <p>
+            • <span className="font-semibold text-zinc-100">일반 다관절:</span>{' '}
+            {EXERCISE_CATEGORY_RULES.compound.recommendedRirMin}–
+            {EXERCISE_CATEGORY_RULES.compound.recommendedRirMax} RIR · 휴식{' '}
+            {EXERCISE_CATEGORY_RULES.compound.restRangeLabel}
+          </p>
+          <p>
+            • <span className="font-semibold text-zinc-100">단관절 고립:</span>{' '}
+            {EXERCISE_CATEGORY_RULES.isolation.recommendedRirMin}–
+            {EXERCISE_CATEGORY_RULES.isolation.recommendedRirMax} RIR · 휴식{' '}
+            {EXERCISE_CATEGORY_RULES.isolation.restRangeLabel}
+          </p>
+        </div>
+      </section>
 
       {/* Timer Alerts */}
       <section className="rounded-3xl border border-zinc-800/90 bg-zinc-900/60 p-4 space-y-3">
@@ -209,127 +345,6 @@ export function SettingsTab() {
           <li><span className="font-semibold text-zinc-100">[홈 화면에 추가]</span>를 선택합니다.</li>
           <li>홈 화면 아이콘으로 실행하면 전체 화면 및 헬스장 오프라인 환경에서 즉시 작동합니다.</li>
         </ol>
-      </section>
-
-      {/* Deep Research Science Principles Guide */}
-      <section className="rounded-3xl border border-zinc-800/90 bg-zinc-900/60 p-4 space-y-3">
-        <div className="flex items-center justify-between gap-2">
-          <h2 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-zinc-400">
-            <BookOpen className="h-4 w-4 text-emerald-400" />
-            근비대 Deep Research 4대 핵심 원칙
-          </h2>
-        </div>
-
-        {/* Quick Topic Modals */}
-        <div className="flex flex-wrap gap-1.5">
-          {(
-            [
-              { key: 'volumeLandmarks', label: 'MEV·MAV·MRV' },
-              { key: 'fractionalSets', label: '분수 세트' },
-              { key: 'proximityToFailure', label: 'RIR 가이드' },
-              { key: 'restIntervals', label: '휴식 시간' },
-              { key: 'sessionVolumeCap', label: '11세트 상한' },
-            ] as Array<{ key: ScienceGuideKey; label: string }>
-          ).map((item) => (
-            <ScienceInfoButton
-              key={item.key}
-              guideKey={item.key}
-              label={item.label}
-              compact
-            />
-          ))}
-        </div>
-
-        {/* 4 Expandable Academic Principle Cards */}
-        <div className="space-y-2">
-          {SCIENCE_PRINCIPLES_GUIDE.map((principle) => {
-            const isOpen = openPrincipleId === principle.id;
-            return (
-              <div
-                key={principle.id}
-                className="rounded-2xl border border-zinc-800/80 bg-zinc-950/70 overflow-hidden"
-              >
-                <button
-                  type="button"
-                  onClick={() => setOpenPrincipleId(isOpen ? null : principle.id)}
-                  className="flex w-full items-start justify-between gap-2 p-3 text-left active:bg-zinc-900/80"
-                >
-                  <div className="min-w-0">
-                    <div className="text-[10px] font-bold tracking-wide text-emerald-400">
-                      {principle.badge}
-                    </div>
-                    <div className="mt-0.5 text-xs font-bold text-zinc-100 leading-snug">
-                      {principle.title}
-                    </div>
-                    <p className="mt-1 text-[11px] text-zinc-400 leading-relaxed">
-                      {principle.oneLiner}
-                    </p>
-                  </div>
-                  {isOpen ? (
-                    <ChevronUp className="mt-1 h-4 w-4 shrink-0 text-zinc-400" />
-                  ) : (
-                    <ChevronDown className="mt-1 h-4 w-4 shrink-0 text-zinc-400" />
-                  )}
-                </button>
-
-                {isOpen && (
-                  <div className="border-t border-zinc-800/80 px-3 py-2.5 space-y-2 text-xs leading-relaxed">
-                    <div className="text-zinc-300">
-                      <span className="font-semibold text-zinc-100">논문 근거: </span>
-                      {principle.evidence}
-                    </div>
-                    <div className="rounded-xl border border-amber-500/20 bg-amber-950/15 p-2.5 text-[11px] text-zinc-300">
-                      <div className="flex items-center gap-1 font-bold text-amber-300 mb-0.5">
-                        <Scale className="h-3 w-3 shrink-0" />
-                        학계 뉘앙스
-                      </div>
-                      {principle.nuance}
-                    </div>
-                    <div className="rounded-xl border border-emerald-500/25 bg-emerald-950/20 p-2.5 text-[11px] text-zinc-200">
-                      <div className="flex items-center gap-1 font-bold text-emerald-300 mb-0.5">
-                        <Lightbulb className="h-3 w-3 shrink-0" />
-                        실전 적용 플랜
-                      </div>
-                      {principle.actionPlan}
-                    </div>
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </div>
-
-        {/* Numeric Engine Rules Summary */}
-        <div className="rounded-2xl border border-zinc-800/70 bg-zinc-950/50 p-3 space-y-1.5 text-[11px] text-zinc-300 leading-relaxed">
-          <div className="font-bold text-zinc-200 mb-1">앱 내장 자동 계산 기준</div>
-          <p>
-            • <span className="font-semibold text-zinc-100">분수 볼륨 회계:</span> 주동근{' '}
-            {FRACTIONAL_SET_WEIGHTS.PRIMARY.toFixed(1)} / 협력근{' '}
-            {FRACTIONAL_SET_WEIGHTS.SECONDARY.toFixed(1)} (0–{FRACTIONAL_SET_WEIGHTS.MAX_EFFECTIVE_RIR} RIR 하드 세트만 합산)
-          </p>
-          <p>
-            • <span className="font-semibold text-zinc-100">세션당 상한선:</span> 동일 근육군 1회{' '}
-            {SESSION_VOLUME_CAP.SOFT_CAP}–{SESSION_VOLUME_CAP.HARD_CAP}세트 이하 권장 (주 2–3회 분배)
-          </p>
-          <p>
-            • <span className="font-semibold text-zinc-100">축하중 다관절:</span>{' '}
-            {EXERCISE_CATEGORY_RULES.axial_compound.recommendedRirMin}–
-            {EXERCISE_CATEGORY_RULES.axial_compound.recommendedRirMax} RIR · 휴식{' '}
-            {EXERCISE_CATEGORY_RULES.axial_compound.restRangeLabel}
-          </p>
-          <p>
-            • <span className="font-semibold text-zinc-100">일반 다관절:</span>{' '}
-            {EXERCISE_CATEGORY_RULES.compound.recommendedRirMin}–
-            {EXERCISE_CATEGORY_RULES.compound.recommendedRirMax} RIR · 휴식{' '}
-            {EXERCISE_CATEGORY_RULES.compound.restRangeLabel}
-          </p>
-          <p>
-            • <span className="font-semibold text-zinc-100">단관절 고립:</span>{' '}
-            {EXERCISE_CATEGORY_RULES.isolation.recommendedRirMin}–
-            {EXERCISE_CATEGORY_RULES.isolation.recommendedRirMax} RIR · 휴식{' '}
-            {EXERCISE_CATEGORY_RULES.isolation.restRangeLabel}
-          </p>
-        </div>
       </section>
 
       {/* Danger Zone */}

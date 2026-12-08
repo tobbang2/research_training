@@ -19,7 +19,7 @@ import {
   getVolumeZone,
   type MuscleGroupId,
 } from '../constants/hypertrophyRules';
-import { ScienceInfoButton } from './ScienceInfoModal';
+import { ScienceInfoButton } from './ScienceInfoButton';
 import { AutoregulationGateCard } from './AutoregulationGateCard';
 
 function formatDateKr(iso: string): string {
@@ -197,17 +197,19 @@ export function VolumeDashboardTab() {
       <div className="rounded-3xl border border-zinc-800/90 bg-zinc-900/70 p-4">
         <div className="flex items-center justify-between gap-2">
           <div>
-            <h1 className="text-lg font-bold text-zinc-50 flex items-center gap-1.5">
-              <TrendingUp className="h-5 w-5 text-emerald-400" />
-              주간 유효 세트 대시보드
-            </h1>
-            <p className="text-[11px] text-zinc-400 mt-0.5">
-              0–4 RIR 하드 세트 · 주동근 1.0 / 협력근 0.5 분수 합산
-            </p>
-            <div className="mt-2 flex flex-wrap gap-1.5">
-              <ScienceInfoButton guideKey="volumeLandmarks" label="MEV·MAV·MRV" compact />
-              <ScienceInfoButton guideKey="fractionalSets" label="분수 세트" compact />
-              <ScienceInfoButton guideKey="sessionVolumeCap" label="11세트 상한" compact />
+            <div className="flex flex-wrap items-center gap-1">
+              <h1 className="text-lg font-bold text-zinc-50 flex items-center gap-1.5">
+                <TrendingUp className="h-5 w-5 text-emerald-400" />
+                주간 유효 세트 대시보드
+              </h1>
+              <span className="ml-1 inline-flex items-center gap-0.5 rounded-md bg-zinc-800/80 px-1.5 py-0.5 text-[10px] font-semibold text-zinc-300">
+                MEV / MAV / MRV
+              </span>
+              <ScienceInfoButton guideKey="volumeLandmarks" />
+            </div>
+            <div className="mt-0.5 flex items-center gap-0.5 text-[11px] text-zinc-400">
+              <span>0–4 RIR 하드 세트 · 주동근 1.0 · 협력근 0.5 분수 합산</span>
+              <ScienceInfoButton guideKey="fractionalSets" />
             </div>
           </div>
 

@@ -21,7 +21,7 @@ import {
   type MuscleGroupId,
 } from '../constants/hypertrophyRules';
 import { formatSeconds } from '../utils/audioAlert';
-import { ScienceInfoButton } from './ScienceInfoModal';
+import { ScienceInfoButton } from './ScienceInfoButton';
 
 interface ExerciseFormState {
   name: string;

@@ -10,7 +10,7 @@ import {
   ShieldAlert,
   TrendingUp,
 } from 'lucide-react';
-import { ScienceInfoButton } from './ScienceInfoModal';
+import { ScienceInfoButton } from './ScienceInfoButton';
 
 interface AutoregulationStep {
   id: 'progressing' | 'plateau' | 'cap_reached' | 'deload' | 'calibrate_rir';

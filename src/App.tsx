@@ -5,6 +5,7 @@ import { WorkoutTab } from './components/WorkoutTab';
 import { VolumeDashboardTab } from './components/VolumeDashboardTab';
 import { RoutinesTab } from './components/RoutinesTab';
 import { SettingsTab } from './components/SettingsTab';
+import { ScienceBottomSheet } from './components/ScienceBottomSheet';
 
 type NavTab = 'workout' | 'dashboard' | 'routines' | 'settings';
 
@@ -53,8 +54,12 @@ export default function App() {
               </button>
             );
           })}
-        </div>
+          {/* Global Science Guide Bottom Sheet */}
+      <ScienceBottomSheet />
+    </div>
       </nav>
+      {/* Global Science Guide Bottom Sheet */}
+      <ScienceBottomSheet />
     </div>
   );
 }

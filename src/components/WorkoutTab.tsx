@@ -25,7 +25,7 @@ import {
   evaluateRir,
 } from '../constants/hypertrophyRules';
 import { formatSeconds, unlockAudioContext } from '../utils/audioAlert';
-import { ScienceInfoButton } from './ScienceInfoModal';
+import { ScienceInfoButton } from './ScienceInfoButton';
 
 function formatShortDate(iso: string): string {
   const d = new Date(iso);
@@ -306,9 +306,10 @@ export function WorkoutTab() {
                   {currentWeek?.label}
                 </span>
               </div>
-              <p className="text-xs text-zinc-400 tabular-nums">
-                완료 {completedSets} / {totalSets} 세트
-              </p>
+              <div className="flex items-center gap-0.5 text-xs text-zinc-400 tabular-nums">
+                <span>세션 세트 수: 완료 {completedSets} / {totalSets} 세트</span>
+                <ScienceInfoButton guideKey="sessionVolumeCap" />
+              </div>
             </div>
           </div>
 
@@ -386,8 +387,12 @@ export function WorkoutTab() {
                       <Clock className="h-3 w-3 text-emerald-400" />
                       {formatSeconds(exercise.restSeconds)}
                     </div>
-                    <div className="mt-1 text-[10px] text-zinc-400">
-                      목표 {exercise.targetRepRange}회 · {rule.recommendedRirMin}–{rule.recommendedRirMax} RIR
+                    <div className="mt-1 flex items-center justify-end gap-0.5 text-[10px] text-zinc-400">
+                      <span>목표 {exercise.targetRepRange}회</span>
+                      <span className="rounded bg-zinc-800/80 px-1.5 py-0.5 font-semibold text-zinc-300">
+                        권장 {rule.recommendedRirMin}–{rule.recommendedRirMax} RIR
+                      </span>
+                      <ScienceInfoButton guideKey="proximityToFailure" />
                     </div>
                   </div>
                 </div>
