@@ -7,6 +7,7 @@ import {
   playRestCompleteBeep,
   triggerRestVibration,
 } from '../utils/audioAlert';
+import { ScienceInfoButton } from './ScienceInfoModal';
 
 export function RestTimerBar() {
   const restTimer = useWorkoutStore((s) => s.restTimer);
@@ -79,6 +80,7 @@ export function RestTimerBar() {
                 <span className="text-[11px] font-medium text-emerald-400">
                   {finishedBanner ? '휴식 완료! 다음 세트 시작' : `휴식 · ${catRule.shortLabelKo} (${catRule.restRangeLabel})`}
                 </span>
+                <ScienceInfoButton guideKey="restIntervals" compact />
               </div>
               <p className="truncate text-xs text-zinc-400">{restTimer.exerciseName}</p>
             </div>

@@ -25,6 +25,7 @@ import {
   evaluateRir,
 } from '../constants/hypertrophyRules';
 import { formatSeconds, unlockAudioContext } from '../utils/audioAlert';
+import { ScienceInfoButton } from './ScienceInfoModal';
 
 function formatShortDate(iso: string): string {
   const d = new Date(iso);
@@ -321,6 +322,13 @@ export function WorkoutTab() {
           </button>
         </div>
 
+        {/* Contextual Science Quick Guides for Active Workout */}
+        <div className="flex flex-wrap items-center gap-1.5 px-0.5">
+          <ScienceInfoButton guideKey="proximityToFailure" label="RIR 기준 (1–3 RIR)" compact />
+          <ScienceInfoButton guideKey="restIntervals" label="휴식 시간 근거" compact />
+          <ScienceInfoButton guideKey="fractionalSets" label="분수 세트" compact />
+        </div>
+
         {/* Exercise Cards */}
         <div className="space-y-4">
           {activeSession.exercises.map((exercise, exIdx) => {
@@ -476,8 +484,12 @@ export function WorkoutTab() {
               상·하체 4분할 트레이닝
             </h1>
             <p className="mt-0.5 text-xs text-zinc-400">
-              부위당 주 2회 · 세션당 10세트 이하 고효율 분배
+              부위당 주 2회 · 세션당 11세트 이하 고효율 분배
             </p>
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              <ScienceInfoButton guideKey="sessionVolumeCap" label="세션 11세트 상한" compact />
+              <ScienceInfoButton guideKey="proximityToFailure" label="RIR 가이드" compact />
+            </div>
           </div>
           <div className="text-right">
             <div className="text-2xl font-extrabold tabular-nums text-emerald-400">

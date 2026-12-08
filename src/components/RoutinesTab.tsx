@@ -21,6 +21,7 @@ import {
   type MuscleGroupId,
 } from '../constants/hypertrophyRules';
 import { formatSeconds } from '../utils/audioAlert';
+import { ScienceInfoButton } from './ScienceInfoModal';
 
 interface ExerciseFormState {
   name: string;
@@ -213,9 +214,15 @@ export function RoutinesTab() {
 
       {/* Planned Session Fractional Volume Preview */}
       <div className="rounded-2xl border border-zinc-800/80 bg-zinc-900/50 p-3">
-        <div className="text-[11px] font-semibold text-zinc-400 mb-1.5">
-          {activeRoutine.name} 예상 분수 볼륨 (총{' '}
-          {activeRoutine.exercises.reduce((a, e) => a + e.targetSets, 0)}세트)
+        <div className="flex items-center justify-between gap-2 mb-1.5">
+          <div className="text-[11px] font-semibold text-zinc-400">
+            {activeRoutine.name} 예상 분수 볼륨 (총{' '}
+            {activeRoutine.exercises.reduce((a, e) => a + e.targetSets, 0)}세트)
+          </div>
+          <div className="flex items-center gap-1 shrink-0">
+            <ScienceInfoButton guideKey="fractionalSets" label="분수" compact />
+            <ScienceInfoButton guideKey="sessionVolumeCap" label="11세트 상한" compact />
+          </div>
         </div>
         <div className="flex flex-wrap gap-1.5">
           {plannedFractional.map((item) => (

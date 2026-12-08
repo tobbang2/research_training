@@ -1,7 +1,11 @@
 import { useRef, useState } from 'react';
 import {
   BookOpen,
+  ChevronDown,
+  ChevronUp,
   Download,
+  Lightbulb,
+  Scale,
   Smartphone,
   Trash2,
   Upload,
@@ -15,6 +19,11 @@ import {
   FRACTIONAL_SET_WEIGHTS,
   SESSION_VOLUME_CAP,
 } from '../constants/hypertrophyRules';
+import {
+  SCIENCE_PRINCIPLES_GUIDE,
+  type ScienceGuideKey,
+} from '../constants/scienceGuides';
+import { ScienceInfoButton } from './ScienceInfoModal';
 import { playRestCompleteBeep, unlockAudioContext } from '../utils/audioAlert';
 
 export function SettingsTab() {
@@ -29,6 +38,9 @@ export function SettingsTab() {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [statusMsg, setStatusMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [confirmClear, setConfirmClear] = useState(false);
+  const [openPrincipleId, setOpenPrincipleId] = useState<string | null>(
+    SCIENCE_PRINCIPLES_GUIDE[0]?.id ?? null
+  );
 
   const handleExport = () => {
     const json = exportStateJson();
@@ -199,13 +211,97 @@ export function SettingsTab() {
         </ol>
       </section>
 
-      {/* Academic Rules Summary */}
-      <section className="rounded-3xl border border-zinc-800/90 bg-zinc-900/60 p-4 space-y-2.5">
-        <h2 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-zinc-400">
-          <BookOpen className="h-4 w-4 text-emerald-400" />
-          탑재된 근비대 리서치 핵심 기준
-        </h2>
-        <div className="space-y-1.5 text-xs text-zinc-300 leading-relaxed">
+      {/* Deep Research Science Principles Guide */}
+      <section className="rounded-3xl border border-zinc-800/90 bg-zinc-900/60 p-4 space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-zinc-400">
+            <BookOpen className="h-4 w-4 text-emerald-400" />
+            근비대 Deep Research 4대 핵심 원칙
+          </h2>
+        </div>
+
+        {/* Quick Topic Modals */}
+        <div className="flex flex-wrap gap-1.5">
+          {(
+            [
+              { key: 'volumeLandmarks', label: 'MEV·MAV·MRV' },
+              { key: 'fractionalSets', label: '분수 세트' },
+              { key: 'proximityToFailure', label: 'RIR 가이드' },
+              { key: 'restIntervals', label: '휴식 시간' },
+              { key: 'sessionVolumeCap', label: '11세트 상한' },
+            ] as Array<{ key: ScienceGuideKey; label: string }>
+          ).map((item) => (
+            <ScienceInfoButton
+              key={item.key}
+              guideKey={item.key}
+              label={item.label}
+              compact
+            />
+          ))}
+        </div>
+
+        {/* 4 Expandable Academic Principle Cards */}
+        <div className="space-y-2">
+          {SCIENCE_PRINCIPLES_GUIDE.map((principle) => {
+            const isOpen = openPrincipleId === principle.id;
+            return (
+              <div
+                key={principle.id}
+                className="rounded-2xl border border-zinc-800/80 bg-zinc-950/70 overflow-hidden"
+              >
+                <button
+                  type="button"
+                  onClick={() => setOpenPrincipleId(isOpen ? null : principle.id)}
+                  className="flex w-full items-start justify-between gap-2 p-3 text-left active:bg-zinc-900/80"
+                >
+                  <div className="min-w-0">
+                    <div className="text-[10px] font-bold tracking-wide text-emerald-400">
+                      {principle.badge}
+                    </div>
+                    <div className="mt-0.5 text-xs font-bold text-zinc-100 leading-snug">
+                      {principle.title}
+                    </div>
+                    <p className="mt-1 text-[11px] text-zinc-400 leading-relaxed">
+                      {principle.oneLiner}
+                    </p>
+                  </div>
+                  {isOpen ? (
+                    <ChevronUp className="mt-1 h-4 w-4 shrink-0 text-zinc-400" />
+                  ) : (
+                    <ChevronDown className="mt-1 h-4 w-4 shrink-0 text-zinc-400" />
+                  )}
+                </button>
+
+                {isOpen && (
+                  <div className="border-t border-zinc-800/80 px-3 py-2.5 space-y-2 text-xs leading-relaxed">
+                    <div className="text-zinc-300">
+                      <span className="font-semibold text-zinc-100">논문 근거: </span>
+                      {principle.evidence}
+                    </div>
+                    <div className="rounded-xl border border-amber-500/20 bg-amber-950/15 p-2.5 text-[11px] text-zinc-300">
+                      <div className="flex items-center gap-1 font-bold text-amber-300 mb-0.5">
+                        <Scale className="h-3 w-3 shrink-0" />
+                        학계 뉘앙스
+                      </div>
+                      {principle.nuance}
+                    </div>
+                    <div className="rounded-xl border border-emerald-500/25 bg-emerald-950/20 p-2.5 text-[11px] text-zinc-200">
+                      <div className="flex items-center gap-1 font-bold text-emerald-300 mb-0.5">
+                        <Lightbulb className="h-3 w-3 shrink-0" />
+                        실전 적용 플랜
+                      </div>
+                      {principle.actionPlan}
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+
+        {/* Numeric Engine Rules Summary */}
+        <div className="rounded-2xl border border-zinc-800/70 bg-zinc-950/50 p-3 space-y-1.5 text-[11px] text-zinc-300 leading-relaxed">
+          <div className="font-bold text-zinc-200 mb-1">앱 내장 자동 계산 기준</div>
           <p>
             • <span className="font-semibold text-zinc-100">분수 볼륨 회계:</span> 주동근{' '}
             {FRACTIONAL_SET_WEIGHTS.PRIMARY.toFixed(1)} / 협력근{' '}

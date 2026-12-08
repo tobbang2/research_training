@@ -19,6 +19,8 @@ import {
   getVolumeZone,
   type MuscleGroupId,
 } from '../constants/hypertrophyRules';
+import { ScienceInfoButton } from './ScienceInfoModal';
+import { AutoregulationGateCard } from './AutoregulationGateCard';
 
 function formatDateKr(iso: string): string {
   const d = new Date(iso);
@@ -63,17 +65,22 @@ export function VolumeDashboardTab() {
     let totalDirectSets = 0;
     let mavCount = 0;
     let overMrvCount = 0;
+    const sessionCapExceededMuscles: string[] = [];
     for (const m of MUSCLE_GROUP_ORDER) {
       totalDirectSets += volumeMap[m].direct;
       const zone = getVolumeZone(m, volumeMap[m].total);
       if (zone === 'mav') mavCount += 1;
       if (zone === 'above_mrv') overMrvCount += 1;
+      if (volumeMap[m].maxSessionSets > SESSION_VOLUME_CAP.SOFT_CAP) {
+        sessionCapExceededMuscles.push(MUSCLE_VOLUME_LANDMARKS[m].shortKo);
+      }
     }
     return {
       completedSessions: weekSessions.filter((s) => s.status === 'completed').length,
       totalDirectSets,
       mavCount,
       overMrvCount,
+      sessionCapExceededMuscles,
     };
   }, [volumeMap, weekSessions]);
 
@@ -170,11 +177,14 @@ export function VolumeDashboardTab() {
         </div>
 
         {sessionCapWarning && (
-          <div className="mt-2 flex items-center gap-1.5 rounded-lg bg-amber-500/10 border border-amber-500/30 px-2.5 py-1.5 text-[11px] text-amber-300">
-            <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-            <span>
-              단일 세션 최대 {formatSets(vol.maxSessionSets)}세트 — 10–11세트 초과 시 빈도 분할 권장
-            </span>
+          <div className="mt-2 flex items-center justify-between gap-2 rounded-lg bg-amber-500/10 border border-amber-500/30 px-2.5 py-1.5 text-[11px] text-amber-300">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+              <span>
+                단일 세션 최대 {formatSets(vol.maxSessionSets)}세트 — 10–11세트 초과 시 빈도 분할 권장
+              </span>
+            </div>
+            <ScienceInfoButton guideKey="sessionVolumeCap" compact className="shrink-0" />
           </div>
         )}
       </div>
@@ -194,6 +204,11 @@ export function VolumeDashboardTab() {
             <p className="text-[11px] text-zinc-400 mt-0.5">
               0–4 RIR 하드 세트 · 주동근 1.0 / 협력근 0.5 분수 합산
             </p>
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              <ScienceInfoButton guideKey="volumeLandmarks" label="MEV·MAV·MRV" compact />
+              <ScienceInfoButton guideKey="fractionalSets" label="분수 세트" compact />
+              <ScienceInfoButton guideKey="sessionVolumeCap" label="11세트 상한" compact />
+            </div>
           </div>
 
           <button
@@ -279,6 +294,13 @@ export function VolumeDashboardTab() {
           </div>
         </div>
       </div>
+
+      {/* 5-Step Autoregulation Evaluation Gate */}
+      <AutoregulationGateCard
+        weekNumber={selectedWeek?.weekNumber ?? 1}
+        overMrvCount={stats.overMrvCount}
+        sessionCapExceededMuscles={stats.sessionCapExceededMuscles}
+      />
 
       {/* Region Filter */}
       <div className="grid grid-cols-3 gap-1.5 rounded-2xl bg-zinc-900 p-1 border border-zinc-800">
