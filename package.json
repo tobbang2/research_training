@@ -8,7 +8,7 @@
     "build": "tsc -b && vite build",
     "lint": "tsc --noEmit",
     "preview": "vite preview",
-    "predeploy": "npm run build",
+    "predeploy": "VITE_BASE_PATH=/research_training/ npm run build",
     "deploy": "gh-pages -d dist"
   },
   "dependencies": {
