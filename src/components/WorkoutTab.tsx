@@ -43,6 +43,7 @@ import {
 import {
   RESISTANCE_TYPE_META,
   UNILATERAL_MODE_META,
+  formatBodyweightBadgeLabel,
   formatWeightLabel,
   formatWeightValue,
   getWeightStepperDelta,
@@ -96,6 +97,7 @@ interface SetRowProps {
   weightUnit: WeightUnit;
   isUnilateral: boolean;
   unilateralMode: UnilateralMode;
+  isBodyweight?: boolean;
   minRir?: number;
   maxRir?: number;
   tmPercentage?: number;
@@ -112,6 +114,7 @@ function SetRow({
   weightUnit,
   isUnilateral,
   unilateralMode,
+  isBodyweight,
   minRir,
   maxRir,
   tmPercentage,
@@ -121,7 +124,7 @@ function SetRow({
   onDelete,
 }: SetRowProps) {
   const stepDelta = getWeightStepperDelta(weightUnit);
-  const weightLabel = formatWeightLabel(weightUnit, isUnilateral, unilateralMode);
+  const weightLabel = formatWeightLabel(weightUnit, isUnilateral, unilateralMode, isBodyweight);
 
   const handleWeightDelta = (delta: number) => {
     const next = Math.max(0, Math.round((setLog.weight + delta) * 4) / 4);
@@ -461,12 +464,17 @@ export function WorkoutTab() {
               exercise.resistanceType ??
               tpl?.resistanceType ??
               inferDefaultResistanceType(exercise.exerciseName);
+            const isBodyweight = resistanceType === 'bodyweight';
             const weightUnit = exercise.weightUnit ?? tpl?.weightUnit ?? 'kg';
             const isUnilateral = Boolean(exercise.isUnilateral ?? tpl?.isUnilateral);
             const unilateralMode =
               exercise.unilateralMode ?? tpl?.unilateralMode ?? 'per_side';
             const machineBrand = exercise.machineBrand ?? tpl?.machineBrand;
             const presetBaseWeight = tpl?.baseWeight ?? 0;
+            const currentAddedWeight = exercise.sets.reduce(
+              (maxW, s) => Math.max(maxW, s.weight || 0),
+              0
+            );
 
             return (
               <section
@@ -491,7 +499,13 @@ export function WorkoutTab() {
                       <span
                         className={`rounded-md border px-1.5 py-0.5 text-[10px] font-bold ${RESISTANCE_TYPE_META[resistanceType].badgeClass}`}
                       >
-                        {RESISTANCE_TYPE_META[resistanceType].shortLabel}
+                        {isBodyweight
+                          ? formatBodyweightBadgeLabel(
+                              userProfile.bodyWeightKg,
+                              currentAddedWeight,
+                              weightUnit
+                            )
+                          : RESISTANCE_TYPE_META[resistanceType].shortLabel}
                       </span>
                       {machineBrand && (
                         <span className="inline-flex items-center gap-0.5 rounded-md border border-emerald-500/35 bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-bold text-emerald-300">
@@ -577,6 +591,18 @@ export function WorkoutTab() {
                     <History className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
                     {prev ? (
                       <span>주력 센터 직전 세션 ({formatShortDate(prev.sessionDate)})</span>
+                    ) : isBodyweight ? (
+                      <span>
+                        직전 기록 없음 ·{' '}
+                        <strong className="text-cyan-300 tabular-nums">
+                          {formatBodyweightBadgeLabel(
+                            userProfile.bodyWeightKg,
+                            presetBaseWeight,
+                            weightUnit
+                          )}
+                        </strong>{' '}
+                        자동 합산 (미입력 시 기본 75kg)
+                      </span>
                     ) : presetBaseWeight > 0 ? (
                       <span>
                         직전 기록 없음 · 루틴 기준 중량{' '}
@@ -620,6 +646,7 @@ export function WorkoutTab() {
                       weightUnit={weightUnit}
                       isUnilateral={isUnilateral}
                       unilateralMode={unilateralMode}
+                      isBodyweight={isBodyweight}
                       minRir={exercise.targetRirMin}
                       maxRir={exercise.targetRirMax}
                       tmPercentage={exercise.tmPercentages?.[sIdx]}

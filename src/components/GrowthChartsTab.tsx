@@ -38,7 +38,10 @@ export function GrowthChartsTab() {
     const sorted = [...weeks].sort((a, b) => a.weekNumber - b.weekNumber).slice(-8);
     return sorted.map((w) => {
       const wSessions = completedSessions.filter((s) => s.weekId === w.id);
-      const tonnage = wSessions.reduce((acc, s) => acc + calculateSessionTonnage(s), 0);
+      const tonnage = wSessions.reduce(
+        (acc, s) => acc + calculateSessionTonnage(s, userProfile.bodyWeightKg),
+        0
+      );
       return {
         weekId: w.id,
         label: `W${w.weekNumber}`,
@@ -104,8 +107,12 @@ export function GrowthChartsTab() {
   }, [completedSessions, userProfile.totalLevel]);
 
   const totalTonnageAllTime = useMemo(
-    () => completedSessions.reduce((acc, s) => acc + calculateSessionTonnage(s), 0),
-    [completedSessions]
+    () =>
+      completedSessions.reduce(
+        (acc, s) => acc + calculateSessionTonnage(s, userProfile.bodyWeightKg),
+        0
+      ),
+    [completedSessions, userProfile.bodyWeightKg]
   );
 
   const rank = getWuxiaRankInfo(userProfile.totalLevel);

@@ -39,6 +39,7 @@ import {
   type SplitMode,
 } from '../constants/programPresets';
 import {
+  getEffectiveBodyWeightKg,
   inferDefaultResistanceType,
   toKg,
   type ExerciseEquipmentSpec,
@@ -471,16 +472,23 @@ export function calculateSessionFractionalSets(
 }
 
 /**
- * 단일 세션 총 톤수(kg) 계산 (lb 자동 kg 환산, 편측 기구는 양측 합산 ×2)
+ * 단일 세션 총 톤수(kg) 계산 (lb 자동 kg 환산, 편측 기구는 양측 합산 ×2, 맨몸운동은 내 체중 + 추가 중량 합산)
  */
-export function calculateSessionTonnage(session: WorkoutSession): number {
+export function calculateSessionTonnage(session: WorkoutSession, bodyWeightKg?: number): number {
   let total = 0;
+  const bw = getEffectiveBodyWeightKg(bodyWeightKg);
   for (const ex of session.exercises) {
     const sideMultiplier = ex.isUnilateral ? 2 : 1;
     const unit = ex.weightUnit ?? 'kg';
+    const isBodyweight =
+      (ex.resistanceType ?? inferDefaultResistanceType(ex.exerciseName)) === 'bodyweight';
     for (const st of ex.sets) {
-      if (st.completed && st.weight > 0 && st.reps > 0) {
-        total += toKg(st.weight, unit) * st.reps * sideMultiplier;
+      if (st.completed && st.reps > 0) {
+        const addedKg = toKg(st.weight, unit);
+        const effectiveKg = isBodyweight ? bw + addedKg : addedKg;
+        if (effectiveKg > 0) {
+          total += effectiveKg * st.reps * sideMultiplier;
+        }
       }
     }
   }
@@ -1396,12 +1404,18 @@ export const useWorkoutStore = create<WorkoutStoreState>()(
               session.id
             );
 
-            const prevTopKg = prev ? toKg(prev.topSet.weight, prev.weightUnit) : 0;
+            const isBodyweightEx =
+              (ex.resistanceType ?? inferDefaultResistanceType(ex.exerciseName)) === 'bodyweight';
+            const bw = getEffectiveBodyWeightKg(profile.bodyWeightKg);
+
+            const prevTopKg = prev
+              ? (isBodyweightEx ? bw : 0) + toKg(prev.topSet.weight, prev.weightUnit)
+              : 0;
             const prevTopE1 = prev ? calculateEpley1RM(prevTopKg, prev.topSet.reps) : 0;
 
             const beatPrevious = prev
               ? validCompletedSets.some((st) => {
-                  const curKg = toKg(st.weight, unit);
+                  const curKg = (isBodyweightEx ? bw : 0) + toKg(st.weight, unit);
                   return (
                     curKg > prevTopKg ||
                     (Math.abs(curKg - prevTopKg) < 0.01 && st.reps > prev.topSet.reps) ||

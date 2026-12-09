@@ -20,7 +20,13 @@ import {
 } from '../store/useWorkoutStore';
 import { MUSCLE_VOLUME_LANDMARKS } from '../constants/hypertrophyRules';
 import { calculateEpley1RM, round1 } from '../constants/levelSystem';
-import { formatWeightValue, toKg } from '../constants/equipmentSpecs';
+import {
+  formatBodyweightBadgeLabel,
+  formatWeightValue,
+  getEffectiveBodyWeightKg,
+  inferDefaultResistanceType,
+  toKg,
+} from '../constants/equipmentSpecs';
 import type { RoutineSplitTag } from '../constants/programPresets';
 
 const WEEKDAYS_KO = ['일', '월', '화', '수', '목', '금', '토'];
@@ -90,6 +96,7 @@ function formatXpBadge(xp: number): string {
 
 export function HistoryTab() {
   const sessions = useWorkoutStore((s) => s.sessions);
+  const bodyWeightKg = useWorkoutStore((s) => s.userProfile.bodyWeightKg);
   const deleteSession = useWorkoutStore((s) => s.deleteSession);
 
   const today = useMemo(() => new Date(), []);
@@ -159,7 +166,7 @@ export function HistoryTab() {
       for (const s of list) {
         count += 1;
         totalXp += s.earnedLevelXp ?? 0;
-        totalTonnage += calculateSessionTonnage(s);
+        totalTonnage += calculateSessionTonnage(s, bodyWeightKg);
       }
     }
     return {
@@ -167,7 +174,7 @@ export function HistoryTab() {
       totalXp: Math.round(totalXp * 100) / 100,
       totalTonnage,
     };
-  }, [sessionsByDate, monthPrefix]);
+  }, [sessionsByDate, monthPrefix, bodyWeightKg]);
 
   const selectedDaySessions = sessionsByDate.get(selectedDateKey) ?? [];
 
@@ -389,7 +396,7 @@ export function HistoryTab() {
               session.splitTag ?? inferSplitTag({ name: session.routineDayName })
             );
             const catMeta = SPLIT_DOT_META[cat];
-            const tonnage = calculateSessionTonnage(session);
+            const tonnage = calculateSessionTonnage(session, bodyWeightKg);
             const fractionalSets = calculateSessionFractionalSets(session);
             const totalDoneSets = session.exercises.reduce(
               (acc, ex) => acc + ex.sets.filter((st) => st.completed).length,
@@ -486,14 +493,21 @@ export function HistoryTab() {
                       const done = ex.sets.filter((st) => st.completed);
                       if (done.length === 0) return null;
                       const unit = ex.weightUnit ?? 'kg';
+                      const isBodyweight =
+                        (ex.resistanceType ?? inferDefaultResistanceType(ex.exerciseName)) ===
+                        'bodyweight';
+                      const effectiveBw = getEffectiveBodyWeightKg(bodyWeightKg);
                       const best = done.reduce((top, cur) => {
-                        const topScore = calculateEpley1RM(toKg(top.weight, unit), top.reps);
-                        const curScore = calculateEpley1RM(toKg(cur.weight, unit), cur.reps);
+                        const topLoad = (isBodyweight ? effectiveBw : 0) + toKg(top.weight, unit);
+                        const curLoad = (isBodyweight ? effectiveBw : 0) + toKg(cur.weight, unit);
+                        const topScore = calculateEpley1RM(topLoad, top.reps);
+                        const curScore = calculateEpley1RM(curLoad, cur.reps);
                         if (curScore > topScore) return cur;
                         if (curScore === topScore && cur.reps > top.reps) return cur;
                         return top;
                       }, done[0]);
-                      const est1rm = round1(calculateEpley1RM(toKg(best.weight, unit), best.reps));
+                      const bestLoad = (isBodyweight ? effectiveBw : 0) + toKg(best.weight, unit);
+                      const est1rm = round1(calculateEpley1RM(bestLoad, best.reps));
 
                       return (
                         <div
@@ -522,7 +536,15 @@ export function HistoryTab() {
                             </div>
                           </div>
                           <div className="shrink-0 rounded-lg bg-slate-900 border border-slate-800 px-2 py-1 text-xs font-extrabold tabular-nums text-emerald-300">
-                            {formatWeightValue(best.weight, unit, ex.isUnilateral, ex.unilateralMode)} × {best.reps}
+                            {isBodyweight
+                              ? formatBodyweightBadgeLabel(bodyWeightKg, best.weight, unit)
+                              : formatWeightValue(
+                                  best.weight,
+                                  unit,
+                                  ex.isUnilateral,
+                                  ex.unilateralMode
+                                )}{' '}
+                            × {best.reps}
                             <span className="ml-1 text-[10px] font-normal text-slate-400">
                               @{best.rir}
                             </span>
@@ -551,7 +573,7 @@ export function HistoryTab() {
               const cat = mapSplitTagToCategory(
                 s.splitTag ?? inferSplitTag({ name: s.routineDayName })
               );
-              const tonnage = calculateSessionTonnage(s);
+              const tonnage = calculateSessionTonnage(s, bodyWeightKg);
               return (
                 <button
                   key={s.id}

@@ -59,9 +59,9 @@ export default function App() {
   return (
     <div className="min-h-dvh bg-slate-950 text-zinc-100 flex flex-col">
       {/* Top Safe-Area Protected Opaque Header:
-          - ONLY Tab 4 [내 정보·과학] renders the Sticky Level/Wuxia/EXP/Deload Card
-          - Tabs 1·2·3 stay clean and spacious (opaque safe-area guard + RestTimerBar only when active) */}
-      {activeTab === 'profile' ? (
+          - ONLY Tab 4 [내 정보·과학] -> [내공 측정] subtab renders the Sticky Level/Wuxia/EXP/Deload Card
+          - All other tabs & subtabs stay clean and spacious */}
+      {activeTab === 'profile' && profileSub === 'level' ? (
         <ProfileHeaderBar onGoToLevelTab={() => setProfileSub('level')} />
       ) : (
         <header className="sticky top-0 z-40 bg-slate-950 pt-[max(12px,env(safe-area-inset-top))]">

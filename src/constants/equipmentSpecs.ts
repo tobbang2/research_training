@@ -1,4 +1,4 @@
-export type ResistanceType = 'free_weight' | 'plate_loaded' | 'pin_loaded' | 'cable';
+export type ResistanceType = 'free_weight' | 'plate_loaded' | 'pin_loaded' | 'cable' | 'bodyweight';
 export type WeightUnit = 'kg' | 'lb';
 export type UnilateralMode = 'one_arm' | 'one_leg' | 'per_side';
 
@@ -15,6 +15,7 @@ export const RESISTANCE_TYPES: ResistanceType[] = [
   'plate_loaded',
   'pin_loaded',
   'cable',
+  'bodyweight',
 ];
 
 export const RESISTANCE_TYPE_META: Record<
@@ -49,6 +50,12 @@ export const RESISTANCE_TYPE_META: Record<
     shortLabel: '케이블',
     badgeClass: 'bg-purple-500/15 text-purple-300 border-purple-500/40',
     cardClass: 'border-purple-500/45 bg-purple-500/[0.03]',
+  },
+  bodyweight: {
+    label: '맨몸(Bodyweight)',
+    shortLabel: '맨몸',
+    badgeClass: 'bg-cyan-500/15 text-cyan-300 border-cyan-500/40',
+    cardClass: 'border-cyan-500/45 bg-cyan-500/[0.03]',
   },
 };
 
@@ -95,11 +102,37 @@ export function getWeightStepperDelta(unit: WeightUnit = 'kg'): number {
   return unit === 'lb' ? 5 : 2.5;
 }
 
+export function getEffectiveBodyWeightKg(bodyWeightKg?: number): number {
+  return bodyWeightKg && Number.isFinite(bodyWeightKg) && bodyWeightKg >= 30
+    ? bodyWeightKg
+    : 75;
+}
+
+export function formatBodyweightBadgeLabel(
+  bodyWeightKg: number | undefined,
+  addedWeight: number,
+  unit: WeightUnit = 'kg'
+): string {
+  const bw = getEffectiveBodyWeightKg(bodyWeightKg);
+  if (addedWeight > 0) {
+    return `맨몸 + ${addedWeight}${unit}`;
+  }
+  return `맨몸 (${bw}kg)`;
+}
+
 export function formatWeightLabel(
   unit: WeightUnit = 'kg',
   isUnilateral?: boolean,
-  unilateralMode: UnilateralMode = 'per_side'
+  unilateralMode: UnilateralMode = 'per_side',
+  isBodyweight?: boolean
 ): string {
+  if (isBodyweight) {
+    if (isUnilateral) {
+      const prefix = UNILATERAL_MODE_META[unilateralMode]?.shortPrefix ?? '한쪽당';
+      return `${prefix} 추가(+${unit})`;
+    }
+    return `추가 (+${unit})`;
+  }
   if (isUnilateral) {
     const prefix = UNILATERAL_MODE_META[unilateralMode]?.shortPrefix ?? '한쪽당';
     return `${prefix} (${unit})`;
@@ -121,6 +154,24 @@ export function formatWeightValue(
 
 export function inferDefaultResistanceType(exerciseName: string): ResistanceType {
   const lower = exerciseName.toLowerCase();
+  if (
+    lower.includes('턱걸이') ||
+    lower.includes('풀업') ||
+    lower.includes('친업') ||
+    lower.includes('딥스') ||
+    lower.includes('푸시업') ||
+    lower.includes('맨몸') ||
+    lower.includes('pull-up') ||
+    lower.includes('pullup') ||
+    lower.includes('chin-up') ||
+    lower.includes('chinup') ||
+    lower.includes('dips') ||
+    lower.includes('push-up') ||
+    lower.includes('pushup') ||
+    lower.includes('bodyweight')
+  ) {
+    return 'bodyweight';
+  }
   if (lower.includes('케이블') || lower.includes('cable') || lower.includes('푸시다운') || lower.includes('페이스풀')) {
     return 'cable';
   }

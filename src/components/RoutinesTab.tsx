@@ -46,8 +46,9 @@ import {
   RESISTANCE_TYPES,
   RESISTANCE_TYPE_META,
   UNILATERAL_MODE_META,
+  formatBodyweightBadgeLabel,
   formatWeightValue,
-  getWeightStepperDelta,
+  getEffectiveBodyWeightKg,
   inferDefaultResistanceType,
   type ResistanceType,
   type UnilateralMode,
@@ -62,10 +63,10 @@ interface ExerciseFormState {
   category: ExerciseCategory;
   primaryMuscle: MuscleGroupId;
   secondaryMuscles: MuscleGroupId[];
-  baseWeight: number;
-  targetSets: number;
+  baseWeight: string;
+  targetSets: string;
   targetRepRange: string;
-  restSeconds: number;
+  restSeconds: string;
   resistanceType: ResistanceType;
   weightUnit: WeightUnit;
   isUnilateral: boolean;
@@ -79,10 +80,10 @@ const DEFAULT_FORM: ExerciseFormState = {
   category: 'compound',
   primaryMuscle: 'chest',
   secondaryMuscles: ['triceps'],
-  baseWeight: 0,
-  targetSets: 3,
+  baseWeight: '0',
+  targetSets: '3',
   targetRepRange: '8–12',
-  restSeconds: 150,
+  restSeconds: '150',
   resistanceType: 'free_weight',
   weightUnit: 'kg',
   isUnilateral: false,
@@ -90,6 +91,85 @@ const DEFAULT_FORM: ExerciseFormState = {
   machineBrand: '',
   note: '',
 };
+
+function sanitizeDecimalInput(raw: string): string {
+  const cleaned = raw.replace(/[^0-9.]/g, '');
+  const dotIdx = cleaned.indexOf('.');
+  const singleDot =
+    dotIdx === -1
+      ? cleaned
+      : cleaned.slice(0, dotIdx + 1) + cleaned.slice(dotIdx + 1).replace(/\./g, '');
+  if (singleDot.length > 1 && singleDot.startsWith('0') && singleDot[1] !== '.') {
+    return singleDot.replace(/^0+/, '') || '0';
+  }
+  return singleDot;
+}
+
+function sanitizeIntegerInput(raw: string): string {
+  const digits = raw.replace(/\D/g, '');
+  if (digits.length > 1 && digits.startsWith('0')) {
+    return digits.replace(/^0+/, '') || '0';
+  }
+  return digits;
+}
+
+function InlineDraftInput({
+  id,
+  value,
+  inputMode,
+  sanitize,
+  defaultOnEmpty,
+  onCommit,
+  ariaLabel,
+  className,
+  placeholder,
+  dataTestId,
+}: {
+  id: string;
+  value: string;
+  inputMode: 'decimal' | 'numeric' | 'text';
+  sanitize?: (val: string) => string;
+  defaultOnEmpty: string;
+  onCommit: (val: string) => void;
+  ariaLabel: string;
+  className: string;
+  placeholder?: string;
+  dataTestId?: string;
+}) {
+  const [draft, setDraft] = useState(value);
+  const [focused, setFocused] = useState(false);
+
+  useEffect(() => {
+    if (!focused) {
+      setDraft(value);
+    }
+  }, [value, focused]);
+
+  return (
+    <input
+      id={id}
+      data-testid={dataTestId}
+      type="text"
+      inputMode={inputMode}
+      value={draft}
+      placeholder={placeholder}
+      onFocus={() => setFocused(true)}
+      onChange={(e) => {
+        const next = sanitize ? sanitize(e.target.value) : e.target.value;
+        setDraft(next);
+      }}
+      onBlur={() => {
+        setFocused(false);
+        const trimmed = draft.trim();
+        const finalVal = trimmed === '' ? defaultOnEmpty : trimmed;
+        setDraft(finalVal);
+        onCommit(finalVal);
+      }}
+      aria-label={ariaLabel}
+      className={className}
+    />
+  );
+}
 
 const SPLIT_MODES: SplitMode[] = ['loop_2', 'loop_3', 'split_4', 'free'];
 
@@ -112,6 +192,7 @@ export function RoutinesTab({ subTab, onChangeSubTab }: RoutinesTabProps) {
   const activePresetId = useWorkoutStore((s) => s.activePresetId);
   const programCycleWeek = useWorkoutStore((s) => s.programCycleWeek);
   const trainingMaxes = useWorkoutStore((s) => s.trainingMaxes);
+  const userBodyWeightKg = useWorkoutStore((s) => s.userProfile.bodyWeightKg);
 
   const setSplitMode = useWorkoutStore((s) => s.setSplitMode);
   const applyProgramPreset = useWorkoutStore((s) => s.applyProgramPreset);
@@ -133,6 +214,7 @@ export function RoutinesTab({ subTab, onChangeSubTab }: RoutinesTabProps) {
   const [familyFilter, setFamilyFilter] = useState<'all' | ProgramFamily>('all');
   const [editingExerciseId, setEditingExerciseId] = useState<string | null>(null);
   const [form, setForm] = useState<ExerciseFormState>(DEFAULT_FORM);
+  const [resistanceTypeTouched, setResistanceTypeTouched] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
 
   // Inline routine rename state
@@ -185,6 +267,7 @@ export function RoutinesTab({ subTab, onChangeSubTab }: RoutinesTabProps) {
 
   const openAddModal = () => {
     setEditingExerciseId(null);
+    setResistanceTypeTouched(false);
     const isLower =
       selectedDayId.toLowerCase().includes('lower') ||
       selectedDayId.toLowerCase().includes('legs');
@@ -198,15 +281,16 @@ export function RoutinesTab({ subTab, onChangeSubTab }: RoutinesTabProps) {
 
   const openEditModal = (ex: ExerciseTemplate) => {
     setEditingExerciseId(ex.id);
+    setResistanceTypeTouched(true);
     setForm({
       name: ex.name,
       category: ex.category,
       primaryMuscle: ex.primaryMuscle,
       secondaryMuscles: [...ex.secondaryMuscles],
-      baseWeight: ex.baseWeight ?? 0,
-      targetSets: ex.targetSets,
+      baseWeight: String(ex.baseWeight ?? 0),
+      targetSets: String(ex.targetSets),
       targetRepRange: ex.targetRepRange,
-      restSeconds: ex.restSeconds,
+      restSeconds: String(ex.restSeconds),
       resistanceType: ex.resistanceType ?? inferDefaultResistanceType(ex.name),
       weightUnit: ex.weightUnit ?? 'kg',
       isUnilateral: Boolean(ex.isUnilateral),
@@ -221,7 +305,7 @@ export function RoutinesTab({ subTab, onChangeSubTab }: RoutinesTabProps) {
     setForm((prev) => ({
       ...prev,
       category: cat,
-      restSeconds: EXERCISE_CATEGORY_RULES[cat].defaultRestSeconds,
+      restSeconds: String(EXERCISE_CATEGORY_RULES[cat].defaultRestSeconds),
     }));
   };
 
@@ -240,15 +324,19 @@ export function RoutinesTab({ subTab, onChangeSubTab }: RoutinesTabProps) {
     const trimmed = form.name.trim();
     if (!trimmed || !activeRoutine) return;
 
+    const parsedBaseWeight = form.baseWeight.trim() === '' ? 0 : parseFloat(form.baseWeight);
+    const parsedTargetSets = form.targetSets.trim() === '' ? 3 : parseInt(form.targetSets, 10);
+    const parsedRestSeconds = form.restSeconds.trim() === '' ? 90 : parseInt(form.restSeconds, 10);
+
     const payload: Omit<ExerciseTemplate, 'id'> = {
       name: trimmed,
       category: form.category,
       primaryMuscle: form.primaryMuscle,
       secondaryMuscles: form.secondaryMuscles.filter((m) => m !== form.primaryMuscle),
-      baseWeight: Math.max(0, Number.isFinite(form.baseWeight) ? form.baseWeight : 0),
-      targetSets: Math.max(1, Math.min(12, form.targetSets)),
-      targetRepRange: form.targetRepRange.trim() || '8–12',
-      restSeconds: Math.max(30, Math.min(360, form.restSeconds)),
+      baseWeight: Math.max(0, Number.isFinite(parsedBaseWeight) ? parsedBaseWeight : 0),
+      targetSets: Math.max(1, Math.min(12, Number.isFinite(parsedTargetSets) ? parsedTargetSets : 3)),
+      targetRepRange: form.targetRepRange.trim() || '10',
+      restSeconds: Math.max(30, Math.min(360, Number.isFinite(parsedRestSeconds) ? parsedRestSeconds : 90)),
       resistanceType: form.resistanceType,
       weightUnit: form.weightUnit,
       isUnilateral: form.isUnilateral,
@@ -1215,8 +1303,8 @@ export function RoutinesTab({ subTab, onChangeSubTab }: RoutinesTabProps) {
           const rirMin = ex.targetRirMin ?? rule.recommendedRirMin;
           const rirMax = ex.targetRirMax ?? rule.recommendedRirMax;
           const resType = ex.resistanceType ?? inferDefaultResistanceType(ex.name);
+          const isBodyweight = resType === 'bodyweight';
           const unit = ex.weightUnit ?? 'kg';
-          const weightStep = getWeightStepperDelta(unit);
           const baseWeight = ex.baseWeight ?? 0;
 
           return (
@@ -1239,7 +1327,9 @@ export function RoutinesTab({ subTab, onChangeSubTab }: RoutinesTabProps) {
                     <span
                       className={`rounded-md border px-1.5 py-0.5 text-[10px] font-semibold ${RESISTANCE_TYPE_META[resType].badgeClass}`}
                     >
-                      {RESISTANCE_TYPE_META[resType].shortLabel}
+                      {isBodyweight
+                        ? formatBodyweightBadgeLabel(userBodyWeightKg, baseWeight, unit)
+                        : RESISTANCE_TYPE_META[resType].shortLabel}
                     </span>
                     <span className="rounded-md bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-300">
                       {MUSCLE_VOLUME_LANDMARKS[ex.primaryMuscle].shortKo} 1.0
@@ -1285,24 +1375,23 @@ export function RoutinesTab({ subTab, onChangeSubTab }: RoutinesTabProps) {
                     htmlFor={`inline-basew-${ex.id}`}
                     className="block text-center text-[9.5px] font-semibold text-zinc-400 whitespace-nowrap"
                   >
-                    기준({unit})
+                    {isBodyweight ? `추가(+${unit})` : `기준(${unit})`}
                   </label>
-                  <input
+                  <InlineDraftInput
                     id={`inline-basew-${ex.id}`}
-                    data-testid={`base-weight-input-${ex.id}`}
-                    type="number"
+                    dataTestId={`base-weight-input-${ex.id}`}
                     inputMode="decimal"
-                    min={0}
-                    step={weightStep}
-                    value={baseWeight === 0 ? '' : baseWeight}
+                    sanitize={sanitizeDecimalInput}
+                    value={String(baseWeight)}
+                    defaultOnEmpty="0"
                     placeholder="0"
-                    onChange={(e) => {
-                      const v = parseFloat(e.target.value);
+                    onCommit={(val) => {
+                      const v = parseFloat(val);
                       updateExerciseInRoutine(activeRoutine.id, ex.id, {
                         baseWeight: Number.isNaN(v) ? 0 : Math.max(0, v),
                       });
                     }}
-                    aria-label={`${ex.name} 기준 중량 (${unit})`}
+                    ariaLabel={`${ex.name} ${isBodyweight ? '추가 중량' : '기준 중량'} (${unit})`}
                     className="mt-0.5 w-full bg-transparent text-center text-xs font-extrabold tabular-nums text-emerald-300 focus:outline-none"
                   />
                 </div>
@@ -1313,20 +1402,19 @@ export function RoutinesTab({ subTab, onChangeSubTab }: RoutinesTabProps) {
                   >
                     목표 세트
                   </label>
-                  <input
+                  <InlineDraftInput
                     id={`inline-sets-${ex.id}`}
-                    type="number"
                     inputMode="numeric"
-                    min={1}
-                    max={12}
-                    value={ex.targetSets}
-                    onChange={(e) => {
-                      const v = parseInt(e.target.value, 10);
+                    sanitize={sanitizeIntegerInput}
+                    value={String(ex.targetSets)}
+                    defaultOnEmpty="3"
+                    onCommit={(val) => {
+                      const v = parseInt(val, 10);
                       updateExerciseInRoutine(activeRoutine.id, ex.id, {
-                        targetSets: Number.isNaN(v) ? 1 : Math.max(1, Math.min(12, v)),
+                        targetSets: Number.isNaN(v) ? 3 : Math.max(1, Math.min(12, v)),
                       });
                     }}
-                    aria-label={`${ex.name} 목표 세트`}
+                    ariaLabel={`${ex.name} 목표 세트`}
                     className="mt-0.5 w-full bg-transparent text-center text-xs font-bold tabular-nums text-zinc-100 focus:outline-none"
                   />
                 </div>
@@ -1337,16 +1425,17 @@ export function RoutinesTab({ subTab, onChangeSubTab }: RoutinesTabProps) {
                   >
                     목표 횟수
                   </label>
-                  <input
+                  <InlineDraftInput
                     id={`inline-reps-${ex.id}`}
-                    type="text"
+                    inputMode="numeric"
                     value={ex.targetRepRange}
-                    onChange={(e) =>
+                    defaultOnEmpty="10"
+                    onCommit={(val) => {
                       updateExerciseInRoutine(activeRoutine.id, ex.id, {
-                        targetRepRange: e.target.value,
-                      })
-                    }
-                    aria-label={`${ex.name} 목표 횟수`}
+                        targetRepRange: val || '10',
+                      });
+                    }}
+                    ariaLabel={`${ex.name} 목표 횟수`}
                     className="mt-0.5 w-full bg-transparent text-center text-xs font-bold tabular-nums text-zinc-100 focus:outline-none"
                   />
                 </div>
@@ -1357,21 +1446,19 @@ export function RoutinesTab({ subTab, onChangeSubTab }: RoutinesTabProps) {
                   >
                     휴식(초)
                   </label>
-                  <input
+                  <InlineDraftInput
                     id={`inline-rest-${ex.id}`}
-                    type="number"
                     inputMode="numeric"
-                    min={30}
-                    max={360}
-                    step={15}
-                    value={ex.restSeconds}
-                    onChange={(e) => {
-                      const v = parseInt(e.target.value, 10);
+                    sanitize={sanitizeIntegerInput}
+                    value={String(ex.restSeconds)}
+                    defaultOnEmpty="90"
+                    onCommit={(val) => {
+                      const v = parseInt(val, 10);
                       updateExerciseInRoutine(activeRoutine.id, ex.id, {
                         restSeconds: Number.isNaN(v) ? 90 : Math.max(30, Math.min(360, v)),
                       });
                     }}
-                    aria-label={`${ex.name} 휴식 초`}
+                    ariaLabel={`${ex.name} 휴식 초`}
                     className="mt-0.5 w-full bg-transparent text-center text-xs font-bold tabular-nums text-zinc-100 focus:outline-none"
                   />
                 </div>
@@ -1458,8 +1545,18 @@ export function RoutinesTab({ subTab, onChangeSubTab }: RoutinesTabProps) {
                   type="text"
                   required
                   value={form.name}
-                  onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))}
-                  placeholder="예: 케이블 페이스풀"
+                  onChange={(e) => {
+                    const nextName = e.target.value;
+                    setForm((p) => ({
+                      ...p,
+                      name: nextName,
+                      resistanceType:
+                        !editingExerciseId && !resistanceTypeTouched
+                          ? inferDefaultResistanceType(nextName)
+                          : p.resistanceType,
+                    }));
+                  }}
+                  placeholder="예: 턱걸이, 딥스, 케이블 페이스풀"
                   className="h-11 w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 text-sm text-zinc-100 focus:border-emerald-500 focus:outline-none"
                 />
               </div>
@@ -1472,7 +1569,10 @@ export function RoutinesTab({ subTab, onChangeSubTab }: RoutinesTabProps) {
                     <button
                       key={type}
                       type="button"
-                      onClick={() => setForm((p) => ({ ...p, resistanceType: type }))}
+                      onClick={() => {
+                        setResistanceTypeTouched(true);
+                        setForm((p) => ({ ...p, resistanceType: type }));
+                      }}
                       className={`h-8 rounded-lg border text-[11px] font-bold transition ${
                         form.resistanceType === type
                           ? 'border-emerald-500 bg-emerald-500/20 text-emerald-200'
@@ -1606,22 +1706,28 @@ export function RoutinesTab({ subTab, onChangeSubTab }: RoutinesTabProps) {
               <div className="grid grid-cols-4 gap-1.5">
                 <div>
                   <label className="block text-[10px] font-semibold text-zinc-400 mb-1 whitespace-nowrap">
-                    기준 중량({form.weightUnit})
+                    {form.resistanceType === 'bodyweight'
+                      ? `추가 중량(+${form.weightUnit})`
+                      : `기준 중량(${form.weightUnit})`}
                   </label>
                   <input
-                    type="number"
+                    data-testid="modal-base-weight-input"
+                    type="text"
                     inputMode="decimal"
-                    min={0}
-                    step={getWeightStepperDelta(form.weightUnit)}
-                    value={form.baseWeight === 0 ? '' : form.baseWeight}
+                    value={form.baseWeight}
                     placeholder="0"
-                    onChange={(e) => {
-                      const v = parseFloat(e.target.value);
+                    onChange={(e) =>
                       setForm((p) => ({
                         ...p,
-                        baseWeight: Number.isNaN(v) ? 0 : Math.max(0, v),
-                      }));
-                    }}
+                        baseWeight: sanitizeDecimalInput(e.target.value),
+                      }))
+                    }
+                    onBlur={() =>
+                      setForm((p) => ({
+                        ...p,
+                        baseWeight: p.baseWeight.trim() === '' ? '0' : p.baseWeight.trim(),
+                      }))
+                    }
                     className="h-11 w-full rounded-xl border border-zinc-800 bg-zinc-900 px-2 text-center text-sm font-bold tabular-nums text-emerald-300"
                   />
                 </div>
@@ -1630,12 +1736,24 @@ export function RoutinesTab({ subTab, onChangeSubTab }: RoutinesTabProps) {
                     목표 세트
                   </label>
                   <input
-                    type="number"
-                    min={1}
-                    max={12}
+                    data-testid="modal-target-sets-input"
+                    type="text"
+                    inputMode="numeric"
                     value={form.targetSets}
+                    placeholder="3"
                     onChange={(e) =>
-                      setForm((p) => ({ ...p, targetSets: parseInt(e.target.value, 10) || 1 }))
+                      setForm((p) => ({
+                        ...p,
+                        targetSets: sanitizeIntegerInput(e.target.value),
+                      }))
+                    }
+                    onBlur={() =>
+                      setForm((p) => {
+                        const raw = p.targetSets.trim();
+                        if (raw === '') return { ...p, targetSets: '3' };
+                        const n = Math.max(1, Math.min(12, parseInt(raw, 10) || 3));
+                        return { ...p, targetSets: String(n) };
+                      })
                     }
                     className="h-11 w-full rounded-xl border border-zinc-800 bg-zinc-900 px-2 text-center text-sm font-bold tabular-nums text-zinc-100"
                   />
@@ -1645,10 +1763,18 @@ export function RoutinesTab({ subTab, onChangeSubTab }: RoutinesTabProps) {
                     목표 횟수
                   </label>
                   <input
+                    data-testid="modal-target-reps-input"
                     type="text"
+                    inputMode="numeric"
                     value={form.targetRepRange}
+                    placeholder="10"
                     onChange={(e) => setForm((p) => ({ ...p, targetRepRange: e.target.value }))}
-                    placeholder="8–12"
+                    onBlur={() =>
+                      setForm((p) => ({
+                        ...p,
+                        targetRepRange: p.targetRepRange.trim() === '' ? '10' : p.targetRepRange,
+                      }))
+                    }
                     className="h-11 w-full rounded-xl border border-zinc-800 bg-zinc-900 px-1.5 text-center text-sm font-bold text-zinc-100"
                   />
                 </div>
@@ -1657,18 +1783,35 @@ export function RoutinesTab({ subTab, onChangeSubTab }: RoutinesTabProps) {
                     휴식(초)
                   </label>
                   <input
-                    type="number"
-                    min={30}
-                    max={360}
-                    step={15}
+                    data-testid="modal-rest-seconds-input"
+                    type="text"
+                    inputMode="numeric"
                     value={form.restSeconds}
+                    placeholder="90"
                     onChange={(e) =>
-                      setForm((p) => ({ ...p, restSeconds: parseInt(e.target.value, 10) || 90 }))
+                      setForm((p) => ({
+                        ...p,
+                        restSeconds: sanitizeIntegerInput(e.target.value),
+                      }))
+                    }
+                    onBlur={() =>
+                      setForm((p) => {
+                        const raw = p.restSeconds.trim();
+                        if (raw === '') return { ...p, restSeconds: '90' };
+                        const n = Math.max(30, Math.min(360, parseInt(raw, 10) || 90));
+                        return { ...p, restSeconds: String(n) };
+                      })
                     }
                     className="h-11 w-full rounded-xl border border-zinc-800 bg-zinc-900 px-1.5 text-center text-sm font-bold tabular-nums text-zinc-100"
                   />
                 </div>
               </div>
+              {form.resistanceType === 'bodyweight' && (
+                <p className="text-[11px] text-cyan-300/90">
+                  맨몸운동은 추가 중량을 0 또는 빈칸으로 두면 순수 맨몸(저장 체중{' '}
+                  {getEffectiveBodyWeightKg(userBodyWeightKg)}kg, 미입력 시 기본 75kg)으로 총 톤수와 내공이 계산됩니다.
+                </p>
+              )}
 
               <div>
                 <label className="block text-xs font-semibold text-zinc-400 mb-1">메모 (선택)</label>
