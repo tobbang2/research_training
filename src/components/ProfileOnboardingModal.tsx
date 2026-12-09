@@ -52,7 +52,7 @@ export function ProfileOnboardingModal({ open, onClose }: ProfileOnboardingModal
           <div>
             <span className="inline-flex items-center gap-1 rounded-full border border-slate-700 bg-slate-900 px-2.5 py-0.5 text-[10px] font-bold text-slate-300">
               <Sparkles className="h-3 w-3 text-emerald-400" />
-              최초 개인화 레벨 측정 · Lv.1~100 무협 등급
+              최초 개인화 내공 측정 · 내공 1~100 무협 등급
             </span>
             <h2 id="onboarding-modal-title" className="mt-1.5 text-base font-bold text-slate-50">
               3대 움직임 패턴 진단 & 볼륨 자동 처방

@@ -153,7 +153,7 @@ export function VolumeBoostTab() {
         data-testid="boost-mode-panel"
         className={`rounded-3xl border p-4 space-y-3.5 transition ${
           anyBoostActive
-            ? 'border-orange-500/45 bg-orange-950/15'
+            ? 'border-orange-500/60 bg-gradient-to-br from-orange-950/30 via-slate-900/90 to-rose-950/25 shadow-sm shadow-orange-500/15'
             : 'border-slate-800 bg-slate-900/75'
         }`}
       >
@@ -166,14 +166,13 @@ export function VolumeBoostTab() {
                   anyBoostActive ? 'text-orange-400' : 'text-slate-400'
                 }`}
               />
-              <h2 className="text-sm font-bold text-slate-50">
+              <h2
+                className={`text-sm font-bold transition ${
+                  anyBoostActive ? 'text-orange-200' : 'text-slate-50'
+                }`}
+              >
                 부스트 모드 (Over-Volume)
               </h2>
-              {anyBoostActive && (
-                <span className="rounded-md bg-orange-500/20 border border-orange-400/40 px-1.5 py-0.5 text-[10px] font-extrabold text-orange-300">
-                  ON · ~{boostMode.targetMaxSets}+세트
-                </span>
-              )}
             </div>
             <p className="mt-1 text-[11px] text-slate-400 leading-relaxed">
               권장량 이상의 고볼륨 특화 블록을 원할 때 주간 목표 상한선을{' '}
@@ -188,7 +187,9 @@ export function VolumeBoostTab() {
             aria-label="전체 부위 부스트 모드 토글"
             onClick={toggleGlobalBoostMode}
             className={`h-7 w-12 shrink-0 rounded-full p-1 transition ${
-              boostMode.globalEnabled ? 'bg-orange-500' : 'bg-slate-700'
+              boostMode.globalEnabled
+                ? 'bg-gradient-to-r from-orange-500 to-rose-500 shadow-sm shadow-orange-500/40'
+                : 'bg-slate-700'
             }`}
           >
             <div
@@ -386,7 +387,7 @@ export function VolumeBoostTab() {
                 className="mt-1 inline-flex h-9 items-center gap-1.5 rounded-xl bg-sky-500 px-3 text-xs font-bold text-slate-950 active:scale-95"
               >
                 <Shield className="h-3.5 w-3.5" />
-                디로드 보호 모드 켜기 (레벨 하락 방지)
+                디로드 보호 모드 켜기 (내공 하락 방지)
               </button>
             )}
           </div>

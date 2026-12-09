@@ -47,6 +47,7 @@ import {
   RESISTANCE_TYPE_META,
   UNILATERAL_MODE_META,
   formatWeightValue,
+  getWeightStepperDelta,
   inferDefaultResistanceType,
   type ResistanceType,
   type UnilateralMode,
@@ -61,6 +62,7 @@ interface ExerciseFormState {
   category: ExerciseCategory;
   primaryMuscle: MuscleGroupId;
   secondaryMuscles: MuscleGroupId[];
+  baseWeight: number;
   targetSets: number;
   targetRepRange: string;
   restSeconds: number;
@@ -77,6 +79,7 @@ const DEFAULT_FORM: ExerciseFormState = {
   category: 'compound',
   primaryMuscle: 'chest',
   secondaryMuscles: ['triceps'],
+  baseWeight: 0,
   targetSets: 3,
   targetRepRange: '8–12',
   restSeconds: 150,
@@ -200,6 +203,7 @@ export function RoutinesTab({ subTab, onChangeSubTab }: RoutinesTabProps) {
       category: ex.category,
       primaryMuscle: ex.primaryMuscle,
       secondaryMuscles: [...ex.secondaryMuscles],
+      baseWeight: ex.baseWeight ?? 0,
       targetSets: ex.targetSets,
       targetRepRange: ex.targetRepRange,
       restSeconds: ex.restSeconds,
@@ -241,6 +245,7 @@ export function RoutinesTab({ subTab, onChangeSubTab }: RoutinesTabProps) {
       category: form.category,
       primaryMuscle: form.primaryMuscle,
       secondaryMuscles: form.secondaryMuscles.filter((m) => m !== form.primaryMuscle),
+      baseWeight: Math.max(0, Number.isFinite(form.baseWeight) ? form.baseWeight : 0),
       targetSets: Math.max(1, Math.min(12, form.targetSets)),
       targetRepRange: form.targetRepRange.trim() || '8–12',
       restSeconds: Math.max(30, Math.min(360, form.restSeconds)),
@@ -591,10 +596,11 @@ export function RoutinesTab({ subTab, onChangeSubTab }: RoutinesTabProps) {
             <button
               type="button"
               onClick={() => addRoutineDay(`루틴 ${routines.length + 1}`)}
-              className="inline-flex h-8 items-center gap-1 rounded-xl bg-emerald-500 px-2.5 text-[11px] font-bold text-slate-950 active:scale-95"
+              data-testid="split-add-routine-btn"
+              className="inline-flex h-8 shrink-0 items-center gap-1 whitespace-nowrap rounded-xl bg-emerald-500 px-2.5 text-[11px] font-bold text-slate-950 active:scale-95"
             >
               <Plus className="h-3.5 w-3.5" />
-              루틴 추가
+              추가
             </button>
           </div>
 
@@ -755,7 +761,7 @@ export function RoutinesTab({ subTab, onChangeSubTab }: RoutinesTabProps) {
                 <section
                   key={ex.id}
                   data-testid={`equipment-card-${ex.id}`}
-                  className="rounded-3xl border border-slate-800 bg-slate-900/75 p-3.5 space-y-3"
+                  className={`rounded-3xl border p-3.5 space-y-3 transition ${RESISTANCE_TYPE_META[resType].cardClass}`}
                 >
                   {/* Title + Live Preview Pill */}
                   <div className="flex items-start justify-between gap-2">
@@ -1210,11 +1216,14 @@ export function RoutinesTab({ subTab, onChangeSubTab }: RoutinesTabProps) {
           const rirMax = ex.targetRirMax ?? rule.recommendedRirMax;
           const resType = ex.resistanceType ?? inferDefaultResistanceType(ex.name);
           const unit = ex.weightUnit ?? 'kg';
+          const weightStep = getWeightStepperDelta(unit);
+          const baseWeight = ex.baseWeight ?? 0;
 
           return (
             <div
               key={ex.id}
-              className="rounded-2xl border border-zinc-800/90 bg-zinc-900/60 p-3.5"
+              data-testid={`routine-exercise-card-${ex.id}`}
+              className={`rounded-2xl border p-3.5 transition ${RESISTANCE_TYPE_META[resType].cardClass}`}
             >
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
@@ -1263,9 +1272,108 @@ export function RoutinesTab({ subTab, onChangeSubTab }: RoutinesTabProps) {
                     )}
                   </div>
                   <p className="mt-0.5 text-[11px] text-zinc-400 tabular-nums">
-                    {ex.targetSets}세트 × {ex.targetRepRange}회 · 휴식 {formatSeconds(ex.restSeconds)} · 권장 {rirMin}–{rirMax} RIR
+                    권장 {rirMin}–{rirMax} RIR · 휴식 {formatSeconds(ex.restSeconds)}
                   </p>
                   {ex.note && <p className="mt-0.5 text-[10px] text-zinc-500">{ex.note}</p>}
+                </div>
+              </div>
+
+              {/* 4-Column Inline Preset Row: [기준 중량] · [목표 세트] · [목표 횟수] · [휴식(초)] */}
+              <div className="mt-2.5 grid grid-cols-4 gap-1.5">
+                <div className="rounded-xl border border-zinc-800/90 bg-zinc-950/75 px-1.5 py-1.5">
+                  <label
+                    htmlFor={`inline-basew-${ex.id}`}
+                    className="block text-center text-[9.5px] font-semibold text-zinc-400 whitespace-nowrap"
+                  >
+                    기준({unit})
+                  </label>
+                  <input
+                    id={`inline-basew-${ex.id}`}
+                    data-testid={`base-weight-input-${ex.id}`}
+                    type="number"
+                    inputMode="decimal"
+                    min={0}
+                    step={weightStep}
+                    value={baseWeight === 0 ? '' : baseWeight}
+                    placeholder="0"
+                    onChange={(e) => {
+                      const v = parseFloat(e.target.value);
+                      updateExerciseInRoutine(activeRoutine.id, ex.id, {
+                        baseWeight: Number.isNaN(v) ? 0 : Math.max(0, v),
+                      });
+                    }}
+                    aria-label={`${ex.name} 기준 중량 (${unit})`}
+                    className="mt-0.5 w-full bg-transparent text-center text-xs font-extrabold tabular-nums text-emerald-300 focus:outline-none"
+                  />
+                </div>
+                <div className="rounded-xl border border-zinc-800/90 bg-zinc-950/75 px-1.5 py-1.5">
+                  <label
+                    htmlFor={`inline-sets-${ex.id}`}
+                    className="block text-center text-[9.5px] font-semibold text-zinc-400 whitespace-nowrap"
+                  >
+                    목표 세트
+                  </label>
+                  <input
+                    id={`inline-sets-${ex.id}`}
+                    type="number"
+                    inputMode="numeric"
+                    min={1}
+                    max={12}
+                    value={ex.targetSets}
+                    onChange={(e) => {
+                      const v = parseInt(e.target.value, 10);
+                      updateExerciseInRoutine(activeRoutine.id, ex.id, {
+                        targetSets: Number.isNaN(v) ? 1 : Math.max(1, Math.min(12, v)),
+                      });
+                    }}
+                    aria-label={`${ex.name} 목표 세트`}
+                    className="mt-0.5 w-full bg-transparent text-center text-xs font-bold tabular-nums text-zinc-100 focus:outline-none"
+                  />
+                </div>
+                <div className="rounded-xl border border-zinc-800/90 bg-zinc-950/75 px-1.5 py-1.5">
+                  <label
+                    htmlFor={`inline-reps-${ex.id}`}
+                    className="block text-center text-[9.5px] font-semibold text-zinc-400 whitespace-nowrap"
+                  >
+                    목표 횟수
+                  </label>
+                  <input
+                    id={`inline-reps-${ex.id}`}
+                    type="text"
+                    value={ex.targetRepRange}
+                    onChange={(e) =>
+                      updateExerciseInRoutine(activeRoutine.id, ex.id, {
+                        targetRepRange: e.target.value,
+                      })
+                    }
+                    aria-label={`${ex.name} 목표 횟수`}
+                    className="mt-0.5 w-full bg-transparent text-center text-xs font-bold tabular-nums text-zinc-100 focus:outline-none"
+                  />
+                </div>
+                <div className="rounded-xl border border-zinc-800/90 bg-zinc-950/75 px-1.5 py-1.5">
+                  <label
+                    htmlFor={`inline-rest-${ex.id}`}
+                    className="block text-center text-[9.5px] font-semibold text-zinc-400 whitespace-nowrap"
+                  >
+                    휴식(초)
+                  </label>
+                  <input
+                    id={`inline-rest-${ex.id}`}
+                    type="number"
+                    inputMode="numeric"
+                    min={30}
+                    max={360}
+                    step={15}
+                    value={ex.restSeconds}
+                    onChange={(e) => {
+                      const v = parseInt(e.target.value, 10);
+                      updateExerciseInRoutine(activeRoutine.id, ex.id, {
+                        restSeconds: Number.isNaN(v) ? 90 : Math.max(30, Math.min(360, v)),
+                      });
+                    }}
+                    aria-label={`${ex.name} 휴식 초`}
+                    className="mt-0.5 w-full bg-transparent text-center text-xs font-bold tabular-nums text-zinc-100 focus:outline-none"
+                  />
                 </div>
               </div>
 
@@ -1495,9 +1603,32 @@ export function RoutinesTab({ subTab, onChangeSubTab }: RoutinesTabProps) {
                 </div>
               </div>
 
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-4 gap-1.5">
                 <div>
-                  <label className="block text-[11px] font-semibold text-zinc-400 mb-1">목표 세트</label>
+                  <label className="block text-[10px] font-semibold text-zinc-400 mb-1 whitespace-nowrap">
+                    기준 중량({form.weightUnit})
+                  </label>
+                  <input
+                    type="number"
+                    inputMode="decimal"
+                    min={0}
+                    step={getWeightStepperDelta(form.weightUnit)}
+                    value={form.baseWeight === 0 ? '' : form.baseWeight}
+                    placeholder="0"
+                    onChange={(e) => {
+                      const v = parseFloat(e.target.value);
+                      setForm((p) => ({
+                        ...p,
+                        baseWeight: Number.isNaN(v) ? 0 : Math.max(0, v),
+                      }));
+                    }}
+                    className="h-11 w-full rounded-xl border border-zinc-800 bg-zinc-900 px-2 text-center text-sm font-bold tabular-nums text-emerald-300"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-semibold text-zinc-400 mb-1 whitespace-nowrap">
+                    목표 세트
+                  </label>
                   <input
                     type="number"
                     min={1}
@@ -1506,21 +1637,25 @@ export function RoutinesTab({ subTab, onChangeSubTab }: RoutinesTabProps) {
                     onChange={(e) =>
                       setForm((p) => ({ ...p, targetSets: parseInt(e.target.value, 10) || 1 }))
                     }
-                    className="h-11 w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 text-center text-sm font-bold tabular-nums text-zinc-100"
+                    className="h-11 w-full rounded-xl border border-zinc-800 bg-zinc-900 px-2 text-center text-sm font-bold tabular-nums text-zinc-100"
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-semibold text-zinc-400 mb-1">목표 횟수</label>
+                  <label className="block text-[10px] font-semibold text-zinc-400 mb-1 whitespace-nowrap">
+                    목표 횟수
+                  </label>
                   <input
                     type="text"
                     value={form.targetRepRange}
                     onChange={(e) => setForm((p) => ({ ...p, targetRepRange: e.target.value }))}
                     placeholder="8–12"
-                    className="h-11 w-full rounded-xl border border-zinc-800 bg-zinc-900 px-2 text-center text-sm font-bold text-zinc-100"
+                    className="h-11 w-full rounded-xl border border-zinc-800 bg-zinc-900 px-1.5 text-center text-sm font-bold text-zinc-100"
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-semibold text-zinc-400 mb-1">휴식 (초)</label>
+                  <label className="block text-[10px] font-semibold text-zinc-400 mb-1 whitespace-nowrap">
+                    휴식(초)
+                  </label>
                   <input
                     type="number"
                     min={30}
@@ -1530,7 +1665,7 @@ export function RoutinesTab({ subTab, onChangeSubTab }: RoutinesTabProps) {
                     onChange={(e) =>
                       setForm((p) => ({ ...p, restSeconds: parseInt(e.target.value, 10) || 90 }))
                     }
-                    className="h-11 w-full rounded-xl border border-zinc-800 bg-zinc-900 px-2 text-center text-sm font-bold tabular-nums text-zinc-100"
+                    className="h-11 w-full rounded-xl border border-zinc-800 bg-zinc-900 px-1.5 text-center text-sm font-bold tabular-nums text-zinc-100"
                   />
                 </div>
               </div>

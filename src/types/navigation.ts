@@ -23,7 +23,7 @@ export const ANALYTICS_SUB_TABS: SubTabItem<AnalyticsSubTab>[] = [
 ];
 
 export const PROFILE_SUB_TABS: SubTabItem<ProfileSubTab>[] = [
-  { id: 'level', label: '레벨 측정' },
+  { id: 'level', label: '내공 측정' },
   { id: 'volume_boost', label: '볼륨·부스트' },
   { id: 'science', label: '과학 해설집' },
   { id: 'backup', label: '백업' },

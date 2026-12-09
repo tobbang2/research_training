@@ -165,9 +165,9 @@ export function GrowthChartsTab() {
           </div>
         </div>
         <div className="rounded-2xl border border-slate-800 bg-slate-900/80 p-3 text-center">
-          <div className="text-[10px] text-slate-400">현재 등급</div>
+          <div className="text-[10px] text-slate-400">현재 내공</div>
           <div className={`mt-0.5 text-sm font-extrabold tabular-nums ${rank.textClass}`}>
-            Lv.{userProfile.totalLevel.toFixed(1)}
+            내공 {userProfile.totalLevel.toFixed(1)}
           </div>
         </div>
       </div>
@@ -177,7 +177,7 @@ export function GrowthChartsTab() {
         <div className="flex items-center justify-between gap-2">
           <h2 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-200">
             <Award className="h-4 w-4 text-emerald-400" />
-            3대 기준축 레벨 밸런스
+            3대 기준축 내공 밸런스
           </h2>
           <span className={`rounded-md px-2 py-0.5 text-[10px] font-bold ${rank.badgeClass}`}>
             {rank.title}
@@ -194,7 +194,7 @@ export function GrowthChartsTab() {
               <div className="flex items-center justify-between text-xs mb-1">
                 <span className="font-semibold text-slate-300">{axis.label}</span>
                 <span className="font-extrabold tabular-nums text-slate-100">
-                  Lv.{axis.level.toFixed(1)}
+                  내공 {axis.level.toFixed(1)}
                 </span>
               </div>
               <div className="h-2.5 w-full overflow-hidden rounded-full bg-slate-950 border border-slate-800">
@@ -344,7 +344,7 @@ export function GrowthChartsTab() {
         <section className="rounded-3xl border border-slate-800 bg-slate-900/75 p-4 space-y-2.5">
           <h2 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-200">
             <Dumbbell className="h-4 w-4 text-emerald-400" />
-            세션별 레벨 누적 기록
+            세션별 내공 누적 기록
           </h2>
           <div className="flex flex-wrap gap-1.5">
             {levelPoints.map((pt, i) => (
@@ -353,7 +353,7 @@ export function GrowthChartsTab() {
                 className="rounded-xl border border-slate-800 bg-slate-950 px-2.5 py-1 text-[11px] font-bold tabular-nums text-slate-200"
               >
                 {pt.dateLabel}{' '}
-                <span className="text-emerald-400">Lv.{pt.level.toFixed(1)}</span>
+                <span className="text-emerald-400">내공 {pt.level.toFixed(1)}</span>
               </span>
             ))}
           </div>

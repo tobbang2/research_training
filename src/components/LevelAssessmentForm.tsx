@@ -146,7 +146,7 @@ export function LevelAssessmentForm({
                 data-testid="assessment-preview-level"
                 className={`inline-flex items-center rounded-lg px-2.5 py-1 text-sm font-extrabold tabular-nums ${previewRank.pillClass}`}
               >
-                Lv.{preview.totalLevel.toFixed(1)}
+                내공 {preview.totalLevel.toFixed(1)}
               </span>
               <span
                 data-testid="assessment-preview-rank"
@@ -164,7 +164,7 @@ export function LevelAssessmentForm({
           <div className="rounded-xl border border-slate-800 bg-slate-950 p-2 text-center">
             <div className="text-[10px] text-slate-400">당기기 (30%)</div>
             <div className="mt-0.5 text-sm font-extrabold tabular-nums text-slate-100">
-              Lv.{preview.pullLevel.toFixed(1)}
+              내공 {preview.pullLevel.toFixed(1)}
             </div>
             <div className="text-[9px] tabular-nums text-slate-500">
               {pullExercise === 'pullup'
@@ -175,7 +175,7 @@ export function LevelAssessmentForm({
           <div className="rounded-xl border border-slate-800 bg-slate-950 p-2 text-center">
             <div className="text-[10px] text-slate-400">밀기 (35%)</div>
             <div className="mt-0.5 text-sm font-extrabold tabular-nums text-slate-100">
-              Lv.{preview.benchLevel.toFixed(1)}
+              내공 {preview.benchLevel.toFixed(1)}
             </div>
             <div className="text-[9px] tabular-nums text-slate-500">
               등가 BW×{preview.benchRatio}
@@ -184,7 +184,7 @@ export function LevelAssessmentForm({
           <div className="rounded-xl border border-slate-800 bg-slate-950 p-2 text-center">
             <div className="text-[10px] text-slate-400">하체 (35%)</div>
             <div className="mt-0.5 text-sm font-extrabold tabular-nums text-slate-100">
-              Lv.{preview.lowerLevel.toFixed(1)}
+              내공 {preview.lowerLevel.toFixed(1)}
             </div>
             <div className="text-[9px] tabular-nums text-slate-500">
               스쿼트환산 ×{preview.lowerSquatEqRatio}
@@ -474,7 +474,7 @@ export function LevelAssessmentForm({
         {/* Wuxia Tier Palette Overview */}
         <div className="rounded-2xl border border-slate-800/80 bg-slate-900/60 p-3">
           <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-2">
-            Lv.1–49 무색 배지 · Lv.50부터 10레벨 단위 등급 색상 개방
+            내공 1–49 메탈릭 실버 · 내공 50부터 10단위 등급 색상 개방
           </div>
           <div className="grid grid-cols-2 gap-1.5">
             {WUXIA_TIER_OVERVIEW.map((tier) => (
@@ -486,7 +486,7 @@ export function LevelAssessmentForm({
                   className="h-2.5 w-2.5 shrink-0 rounded-full"
                   style={{
                     background:
-                      tier.range === 'Lv. 90–100'
+                      tier.range === '내공 90–100'
                         ? 'linear-gradient(135deg, #EF4444, #F59E0B)'
                         : tier.hex,
                   }}
@@ -508,15 +508,15 @@ export function LevelAssessmentForm({
             <Info className="h-3.5 w-3.5 text-emerald-400" />
             일상 운동 경험치(EXP) 규칙
           </div>
-          <p>• 기준축 e1RM 갱신 시 즉시 레벨에 반영됩니다.</p>
-          <p>• 일반 머신·고립 종목은 직전 동일 기구 대비 무게 또는 반복수 1회 갱신 시 경험치가 누적됩니다.</p>
-          <p>• 세션당 부위별 11 분수 세트를 초과한 정크 볼륨은 경험치에 반영되지 않습니다.</p>
+          <p>• 기준축 e1RM 갱신 시 즉시 내공에 반영됩니다.</p>
+          <p>• 일반 머신·고립 종목은 직전 동일 기구 대비 무게 또는 반복수 1회 갱신 시 내공 경험치가 누적됩니다.</p>
+          <p>• 세션당 부위별 11 분수 세트를 초과한 정크 볼륨은 내공 경험치에 반영되지 않습니다.</p>
         </div>
 
         {savedToast && (
           <div className="rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-3 py-2 text-xs font-bold text-emerald-300 flex items-center gap-1.5">
             <Sparkles className="h-4 w-4" />
-            측정 결과(Lv.{preview.totalLevel.toFixed(1)} · {previewRank.title})가 저장되었습니다!
+            측정 결과(내공 {preview.totalLevel.toFixed(1)} · {previewRank.title})가 저장되었습니다!
           </div>
         )}
 

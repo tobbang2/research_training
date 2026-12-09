@@ -50,11 +50,12 @@ export function LevelUpMiniToast({ hasFloatingSubDock }: LevelUpMiniToastProps) 
     >
       <div className="inline-flex items-center gap-2 rounded-full border border-emerald-400/50 bg-slate-900 px-3.5 py-2 text-xs font-bold text-slate-50 shadow-xl shadow-black/70">
         <Sparkles className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+        <span className="text-emerald-300">내공 상승!</span>
         <span className="tabular-nums text-emerald-300">
-          +{lastLevelGain.delta.toFixed(2)} Lv
+          +{lastLevelGain.delta.toFixed(2)} 내공
         </span>
         <span className="text-slate-300">·</span>
-        <span className="tabular-nums">Lv.{totalLevel.toFixed(1)}</span>
+        <span className="tabular-nums">내공 {totalLevel.toFixed(1)}</span>
         <span className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold ${rank.badgeClass}`}>
           {rank.title}
         </span>

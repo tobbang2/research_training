@@ -360,7 +360,7 @@ export function calculateFatigueReport(
       : '고강도(0–1 RIR) 누적 피로 임계 도달 — 1주 활성 디로드 권장';
 
   const deloadGuidance =
-    '완전 휴식 대신 1주간 활성 디로드(Active Deload)를 실행하세요: 주간 세트 수를 40–50% 축소하되 사용 중량은 유지하고 3–4 RIR로 여유 있게 수행합니다. 상단 [디로드 보호 모드]를 켜면 회복 주간 중 레벨 하락도 방지됩니다.';
+    '완전 휴식 대신 1주간 활성 디로드(Active Deload)를 실행하세요: 주간 세트 수를 40–50% 축소하되 사용 중량은 유지하고 3–4 RIR로 여유 있게 수행합니다. 상단 [디로드 보호 모드]를 켜면 회복 주간 중 내공 하락도 방지됩니다.';
 
   return {
     overallScore,

@@ -92,7 +92,7 @@ export default function App() {
           </>
         )}
 
-        {/* 4. 내 정보·과학 (Sub-dock: 레벨 측정 · 볼륨·부스트 · 과학 해설집 · 백업) */}
+        {/* 4. 내 정보·과학 (Sub-dock: 내공 측정 · 볼륨·부스트 · 과학 해설집 · 백업) */}
         {activeTab === 'profile' && (
           <>
             {profileSub === 'level' && (
@@ -100,13 +100,13 @@ export default function App() {
                 <div>
                   <h1 className="flex items-center gap-1.5 text-lg font-bold text-slate-50">
                     <SlidersHorizontal className="h-5 w-5 text-emerald-400" />
-                    개인화 레벨 측정
+                    개인화 내공 측정
                   </h1>
                   <p className="text-xs text-slate-400">
                     3대 움직임 패턴별 대표 종목(대체 종목 선택 가능)으로 언제든 재측정하세요
                   </p>
                 </div>
-                <LevelAssessmentForm submitLabel="레벨 측정 결과 저장" />
+                <LevelAssessmentForm submitLabel="내공 측정 결과 저장" />
               </div>
             )}
             {profileSub === 'volume_boost' && <VolumeBoostTab />}

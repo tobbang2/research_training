@@ -58,6 +58,7 @@ export interface ExerciseTemplate extends ExerciseEquipmentSpec {
   category: ExerciseCategory;
   primaryMuscle: MuscleGroupId;
   secondaryMuscles: MuscleGroupId[];
+  baseWeight?: number;
   targetSets: number;
   targetRepRange: string;
   restSeconds: number;
@@ -209,11 +210,42 @@ function clonePresetRoutines(presetRoutines: PresetRoutineDayDef[]): RoutineDay[
       ...ex,
       secondaryMuscles: [...ex.secondaryMuscles],
       tmPercentages: ex.tmPercentages ? [...ex.tmPercentages] : undefined,
+      baseWeight: 0,
       resistanceType: inferDefaultResistanceType(ex.name),
       weightUnit: 'kg' as WeightUnit,
       isUnilateral: false,
       unilateralMode: 'per_side' as UnilateralMode,
     })),
+  }));
+}
+
+function normalizeSessions(sessions?: WorkoutSession[]): WorkoutSession[] {
+  if (!Array.isArray(sessions)) return [];
+  return sessions.map((s) =>
+    Array.isArray(s.levelGainReasons)
+      ? {
+          ...s,
+          levelGainReasons: s.levelGainReasons.map((r) =>
+            r.replace(/Lv\.?/g, '내공').replace(/레벨/g, '내공')
+          ),
+        }
+      : s
+  );
+}
+
+function normalizeRoutines(routines?: RoutineDay[]): RoutineDay[] {
+  if (!Array.isArray(routines) || routines.length === 0) return DEFAULT_ROUTINES;
+  return routines.map((day) => ({
+    ...day,
+    exercises: Array.isArray(day.exercises)
+      ? day.exercises.map((ex) => ({
+          ...ex,
+          baseWeight:
+            typeof ex.baseWeight === 'number' && Number.isFinite(ex.baseWeight)
+              ? Math.max(0, ex.baseWeight)
+              : 0,
+        }))
+      : [],
   }));
 }
 
@@ -832,6 +864,7 @@ export const useWorkoutStore = create<WorkoutStoreState>()(
                   exercises: [
                     ...day.exercises,
                     {
+                      baseWeight: 0,
                       resistanceType: inferDefaultResistanceType(exercise.name),
                       weightUnit: 'kg',
                       isUnilateral: false,
@@ -976,6 +1009,11 @@ export const useWorkoutStore = create<WorkoutStoreState>()(
             }
           }
 
+          const baseWeight =
+            typeof tpl.baseWeight === 'number' && Number.isFinite(tpl.baseWeight) && tpl.baseWeight > 0
+              ? tpl.baseWeight
+              : 0;
+
           const sets: SetLog[] = Array.from({ length: setCount }, (_, i) => {
             const prevSet = prev?.sets[i] ?? prev?.sets[prev.sets.length - 1];
             const pct = effectivePercentages?.[i];
@@ -993,7 +1031,7 @@ export const useWorkoutStore = create<WorkoutStoreState>()(
                   ? autoProgressedWeight
                   : prevSet
                   ? prevSet.weight
-                  : 0,
+                  : baseWeight,
               reps: schemeReps ?? (prevSet ? prevSet.reps : defaultReps),
               rir: cycleWeekInfo?.isDeload ? 4 : prevSet ? prevSet.rir : defaultRir,
               completed: false,
@@ -1141,9 +1179,18 @@ export const useWorkoutStore = create<WorkoutStoreState>()(
                     const last = ex.sets[ex.sets.length - 1];
                     const defaultRir =
                       ex.targetRirMin ?? EXERCISE_CATEGORY_RULES[ex.category].defaultTargetRir;
+                    const routineTpl = state.routines
+                      .find((r) => r.id === s.routineDayId)
+                      ?.exercises.find((t) => t.id === ex.exerciseId);
+                    const fallbackBaseWeight =
+                      typeof routineTpl?.baseWeight === 'number' &&
+                      Number.isFinite(routineTpl.baseWeight) &&
+                      routineTpl.baseWeight > 0
+                        ? routineTpl.baseWeight
+                        : 0;
                     const newSet: SetLog = {
                       id: createId('set'),
-                      weight: last ? last.weight : 0,
+                      weight: last ? last.weight : fallbackBaseWeight,
                       reps: last ? last.reps : parseDefaultReps(ex.targetRepRange),
                       rir: last ? last.rir : defaultRir,
                       completed: false,
@@ -1367,7 +1414,7 @@ export const useWorkoutStore = create<WorkoutStoreState>()(
               const add = Math.min(EXERCISE_PR_BONUS_XP, SESSION_MAX_BONUS_XP - sessionBonusXp);
               sessionBonusXp = round2(sessionBonusXp + add);
               if (gainReasons.length < 4) {
-                gainReasons.push(`${ex.exerciseName} 과부하 (+${add.toFixed(2)} Lv)`);
+                gainReasons.push(`${ex.exerciseName} 과부하 (+${add.toFixed(2)} 내공)`);
               }
             }
           }
@@ -1546,11 +1593,11 @@ export const useWorkoutStore = create<WorkoutStoreState>()(
 
           const current = get();
           set({
-            routines: data.routines,
+            routines: normalizeRoutines(data.routines),
             weeks: data.weeks.length > 0 ? data.weeks : [initialWeek],
             currentWeekId: validCurrentWeekId,
             selectedDashboardWeekId: validCurrentWeekId,
-            sessions: data.sessions,
+            sessions: normalizeSessions(data.sessions),
             activeSessionId: null,
             restTimer: initialRestTimer,
             soundEnabled: typeof data.soundEnabled === 'boolean' ? data.soundEnabled : true,
@@ -1607,6 +1654,8 @@ export const useWorkoutStore = create<WorkoutStoreState>()(
         return {
           ...currentState,
           ...persisted,
+          routines: normalizeRoutines(persisted.routines),
+          sessions: normalizeSessions(persisted.sessions),
           userProfile: normalizeUserProfile(persisted.userProfile),
           boostMode: normalizeBoostMode(persisted.boostMode),
           trainingMaxes: {

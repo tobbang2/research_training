@@ -205,7 +205,7 @@ export function HistoryTab() {
             수행 캘린더 & 기록
           </h1>
           <p className="text-xs text-slate-400">
-            분할별 수행 점 · 일일 획득 레벨 XP · 종목별 최고 세트 요약
+            분할별 수행 점 · 일일 획득 내공 XP · 종목별 최고 세트 요약
           </p>
         </div>
         <button
@@ -251,9 +251,9 @@ export function HistoryTab() {
             </div>
           </div>
           <div className="rounded-xl border border-slate-800/90 bg-slate-950 p-2 text-center">
-            <div className="text-[10px] text-slate-400">획득 레벨</div>
+            <div className="text-[10px] text-slate-400">획득 내공</div>
             <div className="text-sm font-extrabold tabular-nums text-emerald-400">
-              +{monthStats.totalXp.toFixed(2)} Lv
+              +{monthStats.totalXp.toFixed(2)} 내공
             </div>
           </div>
           <div className="rounded-xl border border-slate-800/90 bg-slate-950 p-2 text-center">
@@ -416,13 +416,15 @@ export function HistoryTab() {
                       {typeof session.earnedLevelXp === 'number' && session.earnedLevelXp > 0 && (
                         <span className="inline-flex items-center gap-0.5 rounded-md bg-emerald-500/20 border border-emerald-500/40 px-1.5 py-0.5 text-[10px] font-extrabold tabular-nums text-emerald-300">
                           <Sparkles className="h-2.5 w-2.5" />
-                          +{session.earnedLevelXp.toFixed(2)} Lv
+                          +{session.earnedLevelXp.toFixed(2)} 내공
                         </span>
                       )}
                     </div>
                     {session.levelGainReasons && session.levelGainReasons.length > 0 && (
                       <p className="mt-0.5 text-[10px] text-emerald-300/80">
-                        {session.levelGainReasons.join(' · ')}
+                        {session.levelGainReasons
+                          .map((r) => r.replace(/Lv\.?/g, '내공').replace(/레벨/g, '내공'))
+                          .join(' · ')}
                       </p>
                     )}
                   </div>
@@ -579,7 +581,7 @@ export function HistoryTab() {
                   <div className="flex items-center gap-1.5 shrink-0">
                     {typeof s.earnedLevelXp === 'number' && s.earnedLevelXp > 0 && (
                       <span className="rounded-md bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-bold tabular-nums text-emerald-300">
-                        +{s.earnedLevelXp.toFixed(2)} Lv
+                        +{s.earnedLevelXp.toFixed(2)} 내공
                       </span>
                     )}
                     <Dumbbell className="h-3.5 w-3.5 text-slate-500" />

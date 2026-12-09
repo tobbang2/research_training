@@ -466,15 +466,15 @@ export function WorkoutTab() {
             const unilateralMode =
               exercise.unilateralMode ?? tpl?.unilateralMode ?? 'per_side';
             const machineBrand = exercise.machineBrand ?? tpl?.machineBrand;
+            const presetBaseWeight = tpl?.baseWeight ?? 0;
 
             return (
               <section
                 key={exercise.exerciseId}
+                data-testid={`workout-exercise-card-${exercise.exerciseId}`}
                 className={`rounded-3xl border p-3.5 shadow-sm transition ${
-                  exercise.isOtherGymMachine
-                    ? 'border-amber-500/40 bg-amber-950/10'
-                    : 'border-zinc-800/90 bg-zinc-900/50'
-                }`}
+                  RESISTANCE_TYPE_META[resistanceType].cardClass
+                } ${exercise.isOtherGymMachine ? 'ring-1 ring-amber-400/50' : ''}`}
               >
                 {/* Exercise Header */}
                 <div className="flex items-start justify-between gap-2">
@@ -577,6 +577,14 @@ export function WorkoutTab() {
                     <History className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
                     {prev ? (
                       <span>주력 센터 직전 세션 ({formatShortDate(prev.sessionDate)})</span>
+                    ) : presetBaseWeight > 0 ? (
+                      <span>
+                        직전 기록 없음 · 루틴 기준 중량{' '}
+                        <strong className="text-emerald-300 tabular-nums">
+                          {formatWeightValue(presetBaseWeight, weightUnit, isUnilateral, unilateralMode)}
+                        </strong>{' '}
+                        자동 세팅
+                      </span>
                     ) : (
                       <span>직전 기록 없음 · 기준 중량 설정</span>
                     )}
@@ -963,7 +971,7 @@ export function WorkoutTab() {
                     {typeof completedSession.earnedLevelXp === 'number' &&
                       completedSession.earnedLevelXp > 0 && (
                         <span className="ml-1.5 font-bold text-emerald-400">
-                          +{completedSession.earnedLevelXp.toFixed(2)} Lv
+                          +{completedSession.earnedLevelXp.toFixed(2)} 내공
                         </span>
                       )}
                   </span>

@@ -23,27 +23,32 @@ export const RESISTANCE_TYPE_META: Record<
     label: string;
     shortLabel: string;
     badgeClass: string;
+    cardClass: string;
   }
 > = {
   free_weight: {
     label: '프리웨이트',
     shortLabel: '프리웨이트',
-    badgeClass: 'bg-slate-800 text-slate-200 border-slate-700',
+    badgeClass: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40',
+    cardClass: 'border-emerald-500/45 bg-emerald-500/[0.03]',
   },
   plate_loaded: {
     label: '플레이트 로드(원판)',
     shortLabel: '원판 로드',
-    badgeClass: 'bg-amber-500/15 text-amber-300 border-amber-500/35',
+    badgeClass: 'bg-amber-500/15 text-amber-300 border-amber-500/40',
+    cardClass: 'border-amber-500/45 bg-amber-500/[0.03]',
   },
   pin_loaded: {
     label: '핀 로드(블록)',
     shortLabel: '핀 블록',
-    badgeClass: 'bg-sky-500/15 text-sky-300 border-sky-500/35',
+    badgeClass: 'bg-blue-500/15 text-blue-300 border-blue-500/40',
+    cardClass: 'border-blue-500/45 bg-blue-500/[0.03]',
   },
   cable: {
     label: '케이블',
     shortLabel: '케이블',
-    badgeClass: 'bg-violet-500/15 text-violet-300 border-violet-500/35',
+    badgeClass: 'bg-purple-500/15 text-purple-300 border-purple-500/40',
+    cardClass: 'border-purple-500/45 bg-purple-500/[0.03]',
   },
 };
 

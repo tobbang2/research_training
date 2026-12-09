@@ -343,7 +343,7 @@ export function getWeeklyVolumePrescription(level: number): WeeklyVolumePrescrip
       minSets: 6,
       maxSets: 10,
       rangeLabel: '6–10세트',
-      tierLabel: 'Lv.1–20 입문·기초',
+      tierLabel: '내공 1–20 입문·기초',
       guidance: '신경계 적응과 자세 안정화 우선 · 부위당 주 6~10 분수 세트 권장',
     };
   }
@@ -352,7 +352,7 @@ export function getWeeklyVolumePrescription(level: number): WeeklyVolumePrescrip
       minSets: 8,
       maxSets: 12,
       rangeLabel: '8–12세트',
-      tierLabel: 'Lv.21–40 초중급',
+      tierLabel: '내공 21–40 초중급',
       guidance: '이중 점진적 과부하 정착기 · 부위당 주 8~12 분수 세트 권장',
     };
   }
@@ -361,7 +361,7 @@ export function getWeeklyVolumePrescription(level: number): WeeklyVolumePrescrip
       minSets: 10,
       maxSets: 15,
       rangeLabel: '10–15세트',
-      tierLabel: 'Lv.41–59 중급 표준',
+      tierLabel: '내공 41–59 중급 표준',
       guidance: '가장 높은 자극-피로 비율(SFR) 구간 · 부위당 주 10~15 분수 세트 권장',
     };
   }
@@ -370,7 +370,7 @@ export function getWeeklyVolumePrescription(level: number): WeeklyVolumePrescrip
       minSets: 12,
       maxSets: 18,
       rangeLabel: '12–18세트',
-      tierLabel: 'Lv.60–79 중상급',
+      tierLabel: '내공 60–79 중상급',
       guidance: '회복 역량을 고려한 고효율 볼륨 운용 · 부위당 주 12~18 분수 세트 권장',
     };
   }
@@ -378,7 +378,7 @@ export function getWeeklyVolumePrescription(level: number): WeeklyVolumePrescrip
     minSets: 14,
     maxSets: 20,
     rangeLabel: '14–20세트',
-    tierLabel: 'Lv.80+ 상급·고수',
+    tierLabel: '내공 80+ 상급·고수',
     guidance: '주기화·특화 블록 병행 권장 · 부위당 주 14~20 분수 세트 (단일 세션 11세트 이하 준수)',
   };
 }
@@ -645,10 +645,140 @@ export function detectBenchmarkAxis(exerciseName: string): BenchmarkAxisType {
 }
 
 export const WUXIA_TIER_OVERVIEW = [
-  { range: 'Lv. 1–49', label: '무색 수련기', hex: '#94A3B8', examples: '무명초출 → 일류고수' },
-  { range: 'Lv. 50–59', label: '에메랄드 그린', hex: '#10B981', examples: '반보절정 · 절정고수' },
-  { range: 'Lv. 60–69', label: '사파이어 블루', hex: '#3B82F6', examples: '등봉조극 · 반보화경' },
-  { range: 'Lv. 70–79', label: '로열 퍼플', hex: '#A855F7', examples: '초절정고수 · 일대종사' },
-  { range: 'Lv. 80–89', label: '블레이징 오렌지', hex: '#F97316', examples: '반박귀진 · 탈태환골' },
-  { range: 'Lv. 90–100', label: '크림슨 골드', hex: '#EF4444', examples: '금강불괴 · 천하제일인 · 투신(등선)' },
+  { range: '내공 1–49', label: '메탈릭 실버', hex: '#94A3B8', examples: '무명초출 → 일류고수' },
+  { range: '내공 50–59', label: '에메랄드 그린', hex: '#10B981', examples: '반보절정 · 절정고수' },
+  { range: '내공 60–69', label: '사파이어 블루', hex: '#3B82F6', examples: '등봉조극 · 반보화경' },
+  { range: '내공 70–79', label: '로열 퍼플', hex: '#A855F7', examples: '초절정고수 · 일대종사' },
+  { range: '내공 80–89', label: '블레이징 오렌지', hex: '#F97316', examples: '반박귀진 · 탈태환골' },
+  { range: '내공 90–100', label: '크림슨 골드', hex: '#EF4444', examples: '금강불괴 · 천하제일인 · 투신(등선)' },
 ] as const;
+
+export interface AxisTemperatureStyle {
+  barBackground: string;
+  glowShadow: string;
+  textColor: string;
+  rgbTuple: string;
+  tierTitle: string;
+  percent: number;
+}
+
+/**
+ * B 방식 (1단위 소수점 온도 시프트) + 5단위 무협 경지 색상 티어:
+ * - 소수점 내공(예: 64.1 -> 64.9)이 오를수록 채도·명도·그라데이션 온도가 밝고 선명하게 달아오름
+ * - 내공 1~49 구간은 메탈릭 실버·슬레이트 톤의 입체 그라데이션으로 표현
+ */
+export function getAxisTemperatureStyle(level: number): AxisTemperatureStyle {
+  const clamped = clamp(level, 1, 100);
+  const rank = getWuxiaRankInfo(clamped);
+  const frac = clamped >= 100 ? 1 : clamped - Math.floor(clamped); // 0.00 -> 0.99
+  const subTierBoost = (Math.floor(clamped) % 5) / 4; // 0.0 -> 1.0 within 5-unit rank
+  const heat = clamp(frac * 0.78 + subTierBoost * 0.22, 0, 1);
+
+  if (clamped < 50) {
+    const startLight = Math.round(44 + heat * 10);
+    const midLight = Math.round(62 + heat * 12);
+    const endLight = Math.round(76 + heat * 14);
+    return {
+      barBackground: `linear-gradient(90deg, hsl(215 18% ${startLight}%) 0%, hsl(214 22% ${midLight}%) 55%, hsl(210 30% ${endLight}%) 100%)`,
+      glowShadow: `0 0 ${Math.round(4 + heat * 6)}px rgba(203, 213, 225, ${(0.18 + heat * 0.28).toFixed(2)})`,
+      textColor: `hsl(214 24% ${Math.round(74 + heat * 14)}%)`,
+      rgbTuple: '148, 163, 184',
+      tierTitle: rank.title,
+      percent: clamped,
+    };
+  }
+
+  let baseHue = 160;
+  let hotHue = 152;
+  let rgbTuple = '16, 185, 129';
+
+  if (clamped < 60) {
+    // Emerald Green
+    baseHue = 162;
+    hotHue = 150;
+    rgbTuple = '16, 185, 129';
+  } else if (clamped < 70) {
+    // Sapphire Blue -> Electric Cyan-Blue
+    baseHue = 221;
+    hotHue = 202;
+    rgbTuple = '59, 130, 246';
+  } else if (clamped < 80) {
+    // Royal Purple -> Radiant Violet-Magenta
+    baseHue = 274;
+    hotHue = 288;
+    rgbTuple = '168, 85, 247';
+  } else if (clamped < 90) {
+    // Blazing Orange -> Solar Amber
+    baseHue = 22;
+    hotHue = 38;
+    rgbTuple = '249, 115, 22';
+  } else {
+    // Crimson Gold -> Molten Gold
+    baseHue = 0;
+    hotHue = 43;
+    rgbTuple = '239, 68, 68';
+  }
+
+  const satStart = Math.round(68 + heat * 20);
+  const satEnd = Math.round(84 + heat * 14);
+  const lightStart = Math.round(42 + heat * 10);
+  const lightEnd = Math.round(56 + heat * 18);
+  const midHue = Math.round(baseHue + (hotHue - baseHue) * (0.35 + heat * 0.45));
+
+  return {
+    barBackground: `linear-gradient(90deg, hsl(${baseHue} ${satStart}% ${lightStart}%) 0%, hsl(${midHue} ${satEnd}% ${Math.round((lightStart + lightEnd) / 2)}%) 55%, hsl(${hotHue} ${satEnd}% ${lightEnd}%) 100%)`,
+    glowShadow: `0 0 ${Math.round(6 + heat * 10)}px rgba(${rgbTuple}, ${(0.28 + heat * 0.44).toFixed(2)})`,
+    textColor: `hsl(${midHue} ${Math.min(96, satEnd)}% ${Math.min(82, lightEnd + 10)}%)`,
+    rgbTuple,
+    tierTitle: rank.title,
+    percent: clamped,
+  };
+}
+
+/**
+ * C 방식 (3대 축 삼원색 오라 합성 + 10단위 구간 진행도 연동 외곽 발광)
+ */
+export function getTriAuraCardStyle(
+  totalLevel: number,
+  pullLevel: number,
+  benchLevel: number,
+  lowerLevel: number
+): {
+  backgroundImage: string;
+  borderColor: string;
+  boxShadow: string;
+  decadeProgress: number;
+} {
+  const clampedTotal = clamp(totalLevel, 1, 100);
+  const decadeProgress = clampedTotal >= 100 ? 1 : (clampedTotal % 10) / 10; // 0.0 -> 0.99
+
+  const pullStyle = getAxisTemperatureStyle(pullLevel);
+  const pushStyle = getAxisTemperatureStyle(benchLevel);
+  const lowerStyle = getAxisTemperatureStyle(lowerLevel);
+  const totalStyle = getAxisTemperatureStyle(clampedTotal);
+
+  const auraAlpha = clampedTotal < 50 ? 0.14 + decadeProgress * 0.08 : 0.2 + decadeProgress * 0.14;
+  const baseLayer =
+    clampedTotal < 50
+      ? 'linear-gradient(135deg, rgba(148,163,184,0.18) 0%, rgba(15,23,42,0.96) 46%, rgba(203,213,225,0.13) 100%)'
+      : 'linear-gradient(160deg, rgba(15,23,42,0.94) 0%, rgba(9,13,24,0.98) 100%)';
+
+  const backgroundImage = [
+    `radial-gradient(ellipse 68% 64% at 12% 8%, rgba(${pullStyle.rgbTuple}, ${auraAlpha.toFixed(2)}) 0%, transparent 66%)`,
+    `radial-gradient(ellipse 68% 64% at 88% 8%, rgba(${pushStyle.rgbTuple}, ${auraAlpha.toFixed(2)}) 0%, transparent 66%)`,
+    `radial-gradient(ellipse 78% 60% at 50% 106%, rgba(${lowerStyle.rgbTuple}, ${(auraAlpha * 0.95).toFixed(2)}) 0%, transparent 68%)`,
+    baseLayer,
+  ].join(', ');
+
+  const borderAlpha = clampedTotal < 50 ? 0.34 + decadeProgress * 0.28 : 0.38 + decadeProgress * 0.42;
+  const glowSpread = Math.round(8 + decadeProgress * 18);
+  const glowAlpha = clampedTotal < 50 ? 0.12 + decadeProgress * 0.18 : 0.18 + decadeProgress * 0.34;
+  const innerHighlightAlpha = 0.08 + decadeProgress * 0.12;
+
+  return {
+    backgroundImage,
+    borderColor: `rgba(${totalStyle.rgbTuple}, ${borderAlpha.toFixed(2)})`,
+    boxShadow: `0 0 ${glowSpread}px -2px rgba(${totalStyle.rgbTuple}, ${glowAlpha.toFixed(2)}), inset 0 1px 0 rgba(255, 255, 255, ${innerHighlightAlpha.toFixed(2)})`,
+    decadeProgress,
+  };
+}
