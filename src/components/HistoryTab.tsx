@@ -20,6 +20,7 @@ import {
 } from '../store/useWorkoutStore';
 import { MUSCLE_VOLUME_LANDMARKS } from '../constants/hypertrophyRules';
 import { calculateEpley1RM, round1 } from '../constants/levelSystem';
+import { formatWeightValue, toKg } from '../constants/equipmentSpecs';
 import type { RoutineSplitTag } from '../constants/programPresets';
 
 const WEEKDAYS_KO = ['일', '월', '화', '수', '목', '금', '토'];
@@ -482,14 +483,15 @@ export function HistoryTab() {
                     {session.exercises.map((ex) => {
                       const done = ex.sets.filter((st) => st.completed);
                       if (done.length === 0) return null;
+                      const unit = ex.weightUnit ?? 'kg';
                       const best = done.reduce((top, cur) => {
-                        const topScore = calculateEpley1RM(top.weight, top.reps);
-                        const curScore = calculateEpley1RM(cur.weight, cur.reps);
+                        const topScore = calculateEpley1RM(toKg(top.weight, unit), top.reps);
+                        const curScore = calculateEpley1RM(toKg(cur.weight, unit), cur.reps);
                         if (curScore > topScore) return cur;
                         if (curScore === topScore && cur.reps > top.reps) return cur;
                         return top;
                       }, done[0]);
-                      const est1rm = round1(calculateEpley1RM(best.weight, best.reps));
+                      const est1rm = round1(calculateEpley1RM(toKg(best.weight, unit), best.reps));
 
                       return (
                         <div
@@ -501,6 +503,11 @@ export function HistoryTab() {
                               <span className="truncate text-xs font-bold text-slate-100">
                                 {ex.exerciseName}
                               </span>
+                              {ex.machineBrand && (
+                                <span className="shrink-0 rounded bg-slate-800 px-1 py-0.5 text-[9px] font-bold text-emerald-300">
+                                  {ex.machineBrand}
+                                </span>
+                              )}
                               {ex.isOtherGymMachine && (
                                 <span className="inline-flex shrink-0 items-center gap-0.5 rounded bg-amber-500/15 px-1 py-0.5 text-[9px] font-bold text-amber-300">
                                   <Building2 className="h-2.5 w-2.5" />
@@ -513,7 +520,7 @@ export function HistoryTab() {
                             </div>
                           </div>
                           <div className="shrink-0 rounded-lg bg-slate-900 border border-slate-800 px-2 py-1 text-xs font-extrabold tabular-nums text-emerald-300">
-                            {best.weight}kg × {best.reps}
+                            {formatWeightValue(best.weight, unit, ex.isUnilateral, ex.unilateralMode)} × {best.reps}
                             <span className="ml-1 text-[10px] font-normal text-slate-400">
                               @{best.rir}
                             </span>

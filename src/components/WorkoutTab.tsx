@@ -15,7 +15,7 @@ import {
   Play,
   Plus,
   Repeat,
-  Sparkles,
+  Tag,
   Trash2,
   X,
 } from 'lucide-react';
@@ -40,6 +40,16 @@ import {
   getProgramPresetById,
   type SplitMode,
 } from '../constants/programPresets';
+import {
+  RESISTANCE_TYPE_META,
+  UNILATERAL_MODE_META,
+  formatWeightLabel,
+  formatWeightValue,
+  getWeightStepperDelta,
+  inferDefaultResistanceType,
+  type UnilateralMode,
+  type WeightUnit,
+} from '../constants/equipmentSpecs';
 import { formatSeconds, unlockAudioContext } from '../utils/audioAlert';
 import { ScienceInfoButton } from './ScienceInfoButton';
 import { ProgramPresetModal } from './ProgramPresetModal';
@@ -83,6 +93,9 @@ interface SetRowProps {
   index: number;
   setLog: SetLog;
   category: ExerciseLog['category'];
+  weightUnit: WeightUnit;
+  isUnilateral: boolean;
+  unilateralMode: UnilateralMode;
   minRir?: number;
   maxRir?: number;
   tmPercentage?: number;
@@ -96,6 +109,9 @@ function SetRow({
   index,
   setLog,
   category,
+  weightUnit,
+  isUnilateral,
+  unilateralMode,
   minRir,
   maxRir,
   tmPercentage,
@@ -104,6 +120,9 @@ function SetRow({
   onToggleComplete,
   onDelete,
 }: SetRowProps) {
+  const stepDelta = getWeightStepperDelta(weightUnit);
+  const weightLabel = formatWeightLabel(weightUnit, isUnilateral, unilateralMode);
+
   const handleWeightDelta = (delta: number) => {
     const next = Math.max(0, Math.round((setLog.weight + delta) * 4) / 4);
     onUpdate({ weight: next });
@@ -179,14 +198,16 @@ function SetRow({
 
       {/* Bottom row: 3 tactile steppers for Weight / Reps / RIR */}
       <div className="grid grid-cols-3 gap-1.5">
-        {/* Weight (kg) */}
+        {/* Weight (auto kg / lb / unilateral) */}
         <div className="rounded-xl bg-zinc-950/80 border border-zinc-800/80 p-1">
-          <div className="text-[10px] font-medium text-zinc-500 text-center mb-0.5">무게 (kg)</div>
+          <div className="text-[10px] font-medium text-zinc-500 text-center mb-0.5 truncate px-0.5">
+            {weightLabel}
+          </div>
           <div className="flex items-center justify-between gap-0.5">
             <button
               type="button"
-              onClick={() => handleWeightDelta(-2.5)}
-              aria-label="무게 2.5kg 감소"
+              onClick={() => handleWeightDelta(-stepDelta)}
+              aria-label={`무게 ${stepDelta}${weightUnit} 감소`}
               className="flex h-11 w-8 shrink-0 items-center justify-center rounded-lg bg-zinc-900 text-zinc-300 active:bg-zinc-700"
             >
               <Minus className="h-3.5 w-3.5" />
@@ -206,8 +227,8 @@ function SetRow({
             />
             <button
               type="button"
-              onClick={() => handleWeightDelta(2.5)}
-              aria-label="무게 2.5kg 증가"
+              onClick={() => handleWeightDelta(stepDelta)}
+              aria-label={`무게 ${stepDelta}${weightUnit} 증가`}
               className="flex h-11 w-8 shrink-0 items-center justify-center rounded-lg bg-zinc-900 text-zinc-300 active:bg-zinc-700"
             >
               <Plus className="h-3.5 w-3.5" />
@@ -328,7 +349,6 @@ export function WorkoutTab() {
   const [presetModalOpen, setPresetModalOpen] = useState(false);
   const [editingRoutineId, setEditingRoutineId] = useState<string | null>(null);
   const [editingName, setEditingName] = useState('');
-  const [dismissedGainAt, setDismissedGainAt] = useState<string | null>(null);
 
   const currentWeek = weeks.find((w) => w.id === currentWeekId) ?? weeks[0];
   const activeSession = sessions.find((s) => s.id === activeSessionId) ?? null;
@@ -369,6 +389,8 @@ export function WorkoutTab() {
       (acc, ex) => acc + ex.sets.filter((st) => st.completed).length,
       0
     );
+
+    const routineTemplate = routines.find((r) => r.id === activeSession.routineDayId);
 
     return (
       <div className="space-y-4 pb-6">
@@ -421,6 +443,7 @@ export function WorkoutTab() {
         {/* Exercise Cards */}
         <div className="space-y-4">
           {activeSession.exercises.map((exercise, exIdx) => {
+            const tpl = routineTemplate?.exercises.find((t) => t.id === exercise.exerciseId);
             const rule = EXERCISE_CATEGORY_RULES[exercise.category];
             const primaryInfo = MUSCLE_VOLUME_LANDMARKS[exercise.primaryMuscle];
             const prev = getPreviousExercisePerformance(
@@ -434,6 +457,16 @@ export function WorkoutTab() {
             const currentPrimarySets = activeSessionMuscleSets[exercise.primaryMuscle] ?? 0;
             const isJunkZone = currentPrimarySets > SESSION_VOLUME_CAP.HARD_CAP;
 
+            const resistanceType =
+              exercise.resistanceType ??
+              tpl?.resistanceType ??
+              inferDefaultResistanceType(exercise.exerciseName);
+            const weightUnit = exercise.weightUnit ?? tpl?.weightUnit ?? 'kg';
+            const isUnilateral = Boolean(exercise.isUnilateral ?? tpl?.isUnilateral);
+            const unilateralMode =
+              exercise.unilateralMode ?? tpl?.unilateralMode ?? 'per_side';
+            const machineBrand = exercise.machineBrand ?? tpl?.machineBrand;
+
             return (
               <section
                 key={exercise.exerciseId}
@@ -446,7 +479,7 @@ export function WorkoutTab() {
                 {/* Exercise Header */}
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-1.5 mb-1">
+                    <div className="flex flex-wrap items-center gap-1 mb-1">
                       <span className="text-[11px] font-bold text-zinc-500 tabular-nums">
                         #{exIdx + 1}
                       </span>
@@ -456,16 +489,21 @@ export function WorkoutTab() {
                         </span>
                       )}
                       <span
-                        className={`rounded-md px-1.5 py-0.5 text-[10px] font-semibold ${
-                          exercise.category === 'axial_compound'
-                            ? 'bg-violet-500/15 text-violet-300'
-                            : exercise.category === 'compound'
-                            ? 'bg-sky-500/15 text-sky-300'
-                            : 'bg-teal-500/15 text-teal-300'
-                        }`}
+                        className={`rounded-md border px-1.5 py-0.5 text-[10px] font-bold ${RESISTANCE_TYPE_META[resistanceType].badgeClass}`}
                       >
-                        {rule.labelKo}
+                        {RESISTANCE_TYPE_META[resistanceType].shortLabel}
                       </span>
+                      {machineBrand && (
+                        <span className="inline-flex items-center gap-0.5 rounded-md border border-emerald-500/35 bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-bold text-emerald-300">
+                          <Tag className="h-2.5 w-2.5" />
+                          {machineBrand}
+                        </span>
+                      )}
+                      {isUnilateral && (
+                        <span className="rounded-md bg-violet-500/15 border border-violet-500/30 px-1.5 py-0.5 text-[10px] font-bold text-violet-300">
+                          {UNILATERAL_MODE_META[unilateralMode].shortPrefix}
+                        </span>
+                      )}
                       <span className="rounded-md bg-zinc-800 px-1.5 py-0.5 text-[10px] font-medium text-zinc-300">
                         {primaryInfo.shortKo} 1.0
                       </span>
@@ -498,7 +536,7 @@ export function WorkoutTab() {
                   </div>
                 </div>
 
-                {/* Other-Gym Equipment Toggle Row */}
+                {/* Single Clean Other-Gym Equipment Toggle Row */}
                 <div className="mt-2 flex items-center justify-between gap-2">
                   <button
                     type="button"
@@ -525,7 +563,7 @@ export function WorkoutTab() {
 
                 {exercise.isOtherGymMachine && (
                   <p className="mt-1.5 rounded-lg border border-amber-500/25 bg-amber-500/10 px-2.5 py-1.5 text-[11px] text-amber-200 leading-snug">
-                    타 센터 기구 보호 활성: 주력 헬스장의 최고 기록·직전 비교 기록을 덮어쓰지 않고 주간 볼륨과 세션 완주 경험치만 반영합니다.
+                    타 센터 기구 보호 활성: 주력 헬스장의 최고 기록·직전 비교 기록을 덮어쓰지 않고 주간 볼륨과 세션 경험치만 반영합니다.
                   </p>
                 )}
 
@@ -550,7 +588,13 @@ export function WorkoutTab() {
                           key={idx}
                           className="rounded-md bg-zinc-900 border border-zinc-800 px-1.5 py-0.5 text-[11px] tabular-nums text-zinc-200"
                         >
-                          {ps.weight}kg×{ps.reps} <span className="text-zinc-500">@{ps.rir}RIR</span>
+                          {formatWeightValue(
+                            ps.weight,
+                            prev.weightUnit,
+                            prev.isUnilateral,
+                            prev.unilateralMode
+                          )}
+                          ×{ps.reps} <span className="text-zinc-500">@{ps.rir}RIR</span>
                         </span>
                       ))}
                     </div>
@@ -565,6 +609,9 @@ export function WorkoutTab() {
                       index={sIdx}
                       setLog={setLog}
                       category={exercise.category}
+                      weightUnit={weightUnit}
+                      isUnilateral={isUnilateral}
+                      unilateralMode={unilateralMode}
                       minRir={exercise.targetRirMin}
                       maxRir={exercise.targetRirMax}
                       tmPercentage={exercise.tmPercentages?.[sIdx]}
@@ -610,42 +657,12 @@ export function WorkoutTab() {
   }
 
   // Routine Selection Home View
-  const showLastGain =
-    userProfile.lastLevelGain &&
-    userProfile.lastLevelGain.delta > 0 &&
-    dismissedGainAt !== userProfile.lastLevelGain.at;
-
   const activeCycleWeekInfo = activePreset?.cycleWeeks?.find(
     (w) => w.week === programCycleWeek
   );
 
   return (
     <div className="space-y-4 pb-4">
-      {/* Recent Level-Up Toast Banner */}
-      {showLastGain && userProfile.lastLevelGain && (
-        <div className="rounded-2xl border border-emerald-500/40 bg-emerald-950/25 p-3 flex items-start justify-between gap-2">
-          <div className="min-w-0">
-            <div className="flex items-center gap-1.5 text-xs font-extrabold text-emerald-300">
-              <Sparkles className="h-3.5 w-3.5 shrink-0" />
-              최근 세션 레벨업 +{userProfile.lastLevelGain.delta.toFixed(2)} Lv 달성!
-            </div>
-            {userProfile.lastLevelGain.reasons.length > 0 && (
-              <p className="mt-0.5 text-[11px] text-emerald-200/80">
-                {userProfile.lastLevelGain.reasons.join(' · ')}
-              </p>
-            )}
-          </div>
-          <button
-            type="button"
-            onClick={() => setDismissedGainAt(userProfile.lastLevelGain?.at ?? null)}
-            aria-label="레벨업 배너 닫기"
-            className="text-emerald-400/70 hover:text-emerald-200"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-      )}
-
       {/* Header Banner */}
       <div className="rounded-3xl border border-slate-800/90 bg-gradient-to-br from-slate-900 via-slate-900 to-emerald-950/30 p-4">
         <div className="flex items-start justify-between gap-2">

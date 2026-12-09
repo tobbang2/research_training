@@ -26,7 +26,7 @@ export function ScienceBottomSheet() {
       role="dialog"
       aria-modal="true"
       aria-labelledby="science-bottom-sheet-title"
-      className="fixed inset-0 z-[60] flex items-end justify-center bg-black/75 backdrop-blur-xs"
+      className="fixed inset-0 z-[60] flex items-end justify-center bg-black/80"
       onClick={closeGuide}
     >
       <div

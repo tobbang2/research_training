@@ -10,11 +10,14 @@ import {
 } from '../constants/hypertrophyRules';
 import {
   EXERCISE_PR_BONUS_XP,
+  LOWER_BENCHMARK_META,
   OTHER_GYM_COMPLETION_XP,
+  PUSH_BENCHMARK_META,
   SESSION_MAX_BONUS_XP,
   calculateAssessmentLevels,
   calculateBenchLevel,
   calculateEpley1RM,
+  calculateLatPulldownLevel,
   calculateLowerLevel,
   calculatePullupLevel,
   computeCompositeLevel,
@@ -24,6 +27,8 @@ import {
   round2,
   type LowerBodyBenchmarkType,
   type OnboardingInput,
+  type PullBenchmarkType,
+  type PushBenchmarkType,
 } from '../constants/levelSystem';
 import {
   PROGRAM_PRESETS,
@@ -33,8 +38,21 @@ import {
   type RoutineSplitTag,
   type SplitMode,
 } from '../constants/programPresets';
+import {
+  inferDefaultResistanceType,
+  toKg,
+  type ExerciseEquipmentSpec,
+  type ResistanceType,
+  type UnilateralMode,
+  type WeightUnit,
+} from '../constants/equipmentSpecs';
+import {
+  DEFAULT_BOOST_MODE,
+  type BoostBodyGroupId,
+  type BoostModeConfig,
+} from '../constants/boostFatigue';
 
-export interface ExerciseTemplate {
+export interface ExerciseTemplate extends ExerciseEquipmentSpec {
   id: string;
   name: string;
   category: ExerciseCategory;
@@ -71,7 +89,7 @@ export interface SetLog {
   completedAt?: string;
 }
 
-export interface ExerciseLog {
+export interface ExerciseLog extends ExerciseEquipmentSpec {
   exerciseId: string;
   exerciseName: string;
   category: ExerciseCategory;
@@ -132,6 +150,9 @@ export interface MuscleVolumeSummary {
 
 export interface PreviousPerformance {
   sessionDate: string;
+  weightUnit: WeightUnit;
+  isUnilateral: boolean;
+  unilateralMode: UnilateralMode;
   sets: Array<{ weight: number; reps: number; rir: number }>;
   topSet: { weight: number; reps: number; rir: number };
 }
@@ -146,12 +167,21 @@ export interface TrainingMaxMap {
 export interface UserLevelProfile {
   onboardingCompleted: boolean;
   bodyWeightKg: number;
+  // ① 상체 당기기 (30%)
+  pullExercise: PullBenchmarkType;
   pullupMaxReps: number;
+  pullAddedWeightKg: number;
+  latPulldownWeightKg: number;
+  latPulldownReps: number;
+  // ② 상체 밀기 (35%)
+  pushExercise: PushBenchmarkType;
   benchWeightKg: number;
   benchReps: number;
+  // ③ 하체 (35%)
   lowerExercise: LowerBodyBenchmarkType;
   lowerWeightKg: number;
   lowerReps: number;
+
   pullLevel: number;
   benchLevel: number;
   lowerLevel: number;
@@ -179,6 +209,10 @@ function clonePresetRoutines(presetRoutines: PresetRoutineDayDef[]): RoutineDay[
       ...ex,
       secondaryMuscles: [...ex.secondaryMuscles],
       tmPercentages: ex.tmPercentages ? [...ex.tmPercentages] : undefined,
+      resistanceType: inferDefaultResistanceType(ex.name),
+      weightUnit: 'kg' as WeightUnit,
+      isUnilateral: false,
+      unilateralMode: 'per_side' as UnilateralMode,
     })),
   }));
 }
@@ -190,7 +224,12 @@ export const DEFAULT_ROUTINES: RoutineDay[] = clonePresetRoutines(
 function createInitialUserProfile(): UserLevelProfile {
   const defaultInput: OnboardingInput = {
     bodyWeightKg: 75,
+    pullExercise: 'pullup',
     pullupMaxReps: 5,
+    pullAddedWeightKg: 0,
+    latPulldownWeightKg: 55,
+    latPulldownReps: 10,
+    pushExercise: 'barbell_bench',
     benchWeightKg: 60,
     benchReps: 8,
     lowerExercise: 'squat',
@@ -208,7 +247,18 @@ function createInitialUserProfile(): UserLevelProfile {
 
   return {
     onboardingCompleted: false,
-    ...defaultInput,
+    bodyWeightKg: defaultInput.bodyWeightKg,
+    pullExercise: defaultInput.pullExercise,
+    pullupMaxReps: defaultInput.pullupMaxReps,
+    pullAddedWeightKg: defaultInput.pullAddedWeightKg ?? 0,
+    latPulldownWeightKg: defaultInput.latPulldownWeightKg ?? 55,
+    latPulldownReps: defaultInput.latPulldownReps ?? 10,
+    pushExercise: defaultInput.pushExercise,
+    benchWeightKg: defaultInput.benchWeightKg,
+    benchReps: defaultInput.benchReps,
+    lowerExercise: defaultInput.lowerExercise,
+    lowerWeightKg: defaultInput.lowerWeightKg,
+    lowerReps: defaultInput.lowerReps,
     pullLevel: breakdown.pullLevel,
     benchLevel: breakdown.benchLevel,
     lowerLevel: breakdown.lowerLevel,
@@ -218,6 +268,36 @@ function createInitialUserProfile(): UserLevelProfile {
     deloadProtectionMode: false,
     prescribedWeeklySets: { min: prescription.minSets, max: prescription.maxSets },
     lastLevelGain: null,
+  };
+}
+
+function normalizeUserProfile(partial?: Partial<UserLevelProfile>): UserLevelProfile {
+  const base = createInitialUserProfile();
+  if (!partial) return base;
+  return {
+    ...base,
+    ...partial,
+    pullExercise: partial.pullExercise ?? 'pullup',
+    pullAddedWeightKg: partial.pullAddedWeightKg ?? 0,
+    latPulldownWeightKg: partial.latPulldownWeightKg ?? 55,
+    latPulldownReps: partial.latPulldownReps ?? 10,
+    pushExercise: partial.pushExercise ?? 'barbell_bench',
+    lowerExercise: partial.lowerExercise ?? 'squat',
+  };
+}
+
+function normalizeBoostMode(partial?: Partial<BoostModeConfig>): BoostModeConfig {
+  if (!partial) return { ...DEFAULT_BOOST_MODE, groups: { ...DEFAULT_BOOST_MODE.groups } };
+  return {
+    globalEnabled: Boolean(partial.globalEnabled),
+    groups: {
+      ...DEFAULT_BOOST_MODE.groups,
+      ...(partial.groups ?? {}),
+    },
+    targetMaxSets:
+      typeof partial.targetMaxSets === 'number'
+        ? Math.max(24, Math.min(34, partial.targetMaxSets))
+        : DEFAULT_BOOST_MODE.targetMaxSets,
   };
 }
 
@@ -359,14 +439,16 @@ export function calculateSessionFractionalSets(
 }
 
 /**
- * 단일 세션 총 톤수(kg) 계산
+ * 단일 세션 총 톤수(kg) 계산 (lb 자동 kg 환산, 편측 기구는 양측 합산 ×2)
  */
 export function calculateSessionTonnage(session: WorkoutSession): number {
   let total = 0;
   for (const ex of session.exercises) {
+    const sideMultiplier = ex.isUnilateral ? 2 : 1;
+    const unit = ex.weightUnit ?? 'kg';
     for (const st of ex.sets) {
       if (st.completed && st.weight > 0 && st.reps > 0) {
-        total += st.weight * st.reps;
+        total += toKg(st.weight, unit) * st.reps * sideMultiplier;
       }
     }
   }
@@ -408,6 +490,9 @@ export function getPreviousExercisePerformance(
 
     return {
       sessionDate: session.completedAt || session.startedAt,
+      weightUnit: match.weightUnit ?? 'kg',
+      isUnilateral: Boolean(match.isUnilateral),
+      unilateralMode: match.unilateralMode ?? 'per_side',
       sets: completedSets,
       topSet,
     };
@@ -427,21 +512,32 @@ export interface WorkoutStoreState {
   soundEnabled: boolean;
   vibrationEnabled: boolean;
 
-  // Stage 2: Wuxia Lv. 1~100 & Onboarding
+  // Wuxia Lv. 1~100 & Onboarding
   userProfile: UserLevelProfile;
 
-  // Stage 3: Split Loop Mode & 12 Global Presets
+  // Split Loop Mode & 12 Global Presets
   splitMode: SplitMode;
   activePresetId: string;
   programCycleWeek: number;
   trainingMaxes: TrainingMaxMap;
 
+  // Over-Volume Boost Mode & Fatigue tracking
+  boostMode: BoostModeConfig;
+  performanceDeclineWeeks: number;
+
   // Profile & Onboarding actions
   saveOnboardingAssessment: (input: OnboardingInput) => void;
   dismissOnboarding: () => void;
   toggleDeloadProtectionMode: () => void;
+  setDeloadProtectionMode: (enabled: boolean) => void;
 
-  // Routine & Program Preset actions
+  // Boost & Fatigue actions
+  toggleGlobalBoostMode: () => void;
+  toggleBoostBodyGroup: (group: BoostBodyGroupId) => void;
+  setBoostTargetMaxSets: (sets: number) => void;
+  setPerformanceDeclineWeeks: (weeks: number) => void;
+
+  // Routine, Equipment & Program Preset actions
   renameRoutineDay: (routineDayId: string, newName: string) => void;
   addRoutineDay: (name: string, splitTag?: RoutineSplitTag) => void;
   deleteRoutineDay: (routineDayId: string) => void;
@@ -454,6 +550,17 @@ export interface WorkoutStoreState {
     routineDayId: string,
     exerciseId: string,
     patch: Partial<Omit<ExerciseTemplate, 'id'>>
+  ) => void;
+  updateExerciseEquipmentSpec: (
+    routineDayId: string,
+    exerciseId: string,
+    spec: {
+      resistanceType?: ResistanceType;
+      weightUnit?: WeightUnit;
+      isUnilateral?: boolean;
+      unilateralMode?: UnilateralMode;
+      machineBrand?: string;
+    }
   ) => void;
   deleteExerciseFromRoutine: (routineDayId: string, exerciseId: string) => void;
   moveExerciseInRoutine: (routineDayId: string, exerciseId: string, direction: 'up' | 'down') => void;
@@ -527,6 +634,8 @@ export const useWorkoutStore = create<WorkoutStoreState>()(
       activePresetId: 'custom_3set_ul',
       programCycleWeek: 1,
       trainingMaxes: DEFAULT_TRAINING_MAXES,
+      boostMode: { ...DEFAULT_BOOST_MODE, groups: { ...DEFAULT_BOOST_MODE.groups } },
+      performanceDeclineWeeks: 0,
 
       saveOnboardingAssessment: (input) => {
         const breakdown = calculateAssessmentLevels(input);
@@ -538,26 +647,38 @@ export const useWorkoutStore = create<WorkoutStoreState>()(
         );
         const prescription = getWeeklyVolumePrescription(exactTotal);
 
-        const benchTm = roundToBarbellPlate(breakdown.benchE1rm * 0.9);
-        const squatEqE1rm =
-          input.lowerExercise === 'leg_press'
-            ? breakdown.lowerE1rm * 0.6
-            : breakdown.lowerE1rm;
+        const pushFactor = PUSH_BENCHMARK_META[input.pushExercise]?.factor ?? 1.0;
+        const benchEqE1rm = breakdown.benchE1rm * pushFactor;
+        const lowerFactor = LOWER_BENCHMARK_META[input.lowerExercise]?.factor ?? 1.0;
+        const squatEqE1rm = breakdown.lowerE1rm * lowerFactor;
+
+        const benchTm = roundToBarbellPlate(benchEqE1rm * 0.9);
         const squatTm = roundToBarbellPlate(squatEqE1rm * 0.9);
         const deadliftTm = roundToBarbellPlate(squatEqE1rm * 1.15 * 0.9);
-        const ohpTm = roundToBarbellPlate(breakdown.benchE1rm * 0.65 * 0.9);
+        const ohpTm = roundToBarbellPlate(benchEqE1rm * 0.65 * 0.9);
 
         set((state) => ({
           userProfile: {
             ...state.userProfile,
-            ...input,
+            bodyWeightKg: input.bodyWeightKg,
+            pullExercise: input.pullExercise,
+            pullupMaxReps: input.pullupMaxReps,
+            pullAddedWeightKg: input.pullAddedWeightKg ?? 0,
+            latPulldownWeightKg: input.latPulldownWeightKg ?? state.userProfile.latPulldownWeightKg,
+            latPulldownReps: input.latPulldownReps ?? state.userProfile.latPulldownReps,
+            pushExercise: input.pushExercise,
+            benchWeightKg: input.benchWeightKg,
+            benchReps: input.benchReps,
+            lowerExercise: input.lowerExercise,
+            lowerWeightKg: input.lowerWeightKg,
+            lowerReps: input.lowerReps,
             onboardingCompleted: true,
             pullLevel: breakdown.pullLevel,
             benchLevel: breakdown.benchLevel,
             lowerLevel: breakdown.lowerLevel,
             bonusXp: 0,
             totalLevel: exactTotal,
-            peakLevel: exactTotal,
+            peakLevel: Math.max(state.userProfile.peakLevel, exactTotal),
             prescribedWeeklySets: {
               min: prescription.minSets,
               max: prescription.maxSets,
@@ -593,6 +714,56 @@ export const useWorkoutStore = create<WorkoutStoreState>()(
             },
           };
         }),
+
+      setDeloadProtectionMode: (enabled) =>
+        set((state) => ({
+          userProfile: {
+            ...state.userProfile,
+            deloadProtectionMode: enabled,
+            peakLevel: Math.max(state.userProfile.peakLevel, state.userProfile.totalLevel),
+          },
+        })),
+
+      toggleGlobalBoostMode: () =>
+        set((state) => {
+          const nextGlobal = !state.boostMode.globalEnabled;
+          return {
+            boostMode: {
+              ...state.boostMode,
+              globalEnabled: nextGlobal,
+              groups: nextGlobal
+                ? { chest: true, back: true, shoulders: true, arms: true, lower: true }
+                : { chest: false, back: false, shoulders: false, arms: false, lower: false },
+            },
+          };
+        }),
+
+      toggleBoostBodyGroup: (group) =>
+        set((state) => {
+          const nextGroups = {
+            ...state.boostMode.groups,
+            [group]: !state.boostMode.groups[group],
+          };
+          const allEnabled = Object.values(nextGroups).every(Boolean);
+          return {
+            boostMode: {
+              ...state.boostMode,
+              globalEnabled: allEnabled,
+              groups: nextGroups,
+            },
+          };
+        }),
+
+      setBoostTargetMaxSets: (sets) =>
+        set((state) => ({
+          boostMode: {
+            ...state.boostMode,
+            targetMaxSets: Math.max(24, Math.min(34, Math.round(sets))),
+          },
+        })),
+
+      setPerformanceDeclineWeeks: (weeks) =>
+        set({ performanceDeclineWeeks: Math.max(0, Math.min(4, weeks)) }),
 
       renameRoutineDay: (routineDayId, newName) => {
         const trimmed = newName.trim();
@@ -658,7 +829,17 @@ export const useWorkoutStore = create<WorkoutStoreState>()(
             day.id === routineDayId
               ? {
                   ...day,
-                  exercises: [...day.exercises, { ...exercise, id: createId('ex') }],
+                  exercises: [
+                    ...day.exercises,
+                    {
+                      resistanceType: inferDefaultResistanceType(exercise.name),
+                      weightUnit: 'kg',
+                      isUnilateral: false,
+                      unilateralMode: 'per_side',
+                      ...exercise,
+                      id: createId('ex'),
+                    },
+                  ],
                 }
               : day
           ),
@@ -675,6 +856,31 @@ export const useWorkoutStore = create<WorkoutStoreState>()(
                   ),
                 }
               : day
+          ),
+        })),
+
+      updateExerciseEquipmentSpec: (routineDayId, exerciseId, spec) =>
+        set((state) => ({
+          routines: state.routines.map((day) =>
+            day.id === routineDayId
+              ? {
+                  ...day,
+                  exercises: day.exercises.map((ex) =>
+                    ex.id === exerciseId ? { ...ex, ...spec } : ex
+                  ),
+                }
+              : day
+          ),
+          // Also sync into currently in-progress session so changes take effect immediately
+          sessions: state.sessions.map((s) =>
+            s.status === 'in_progress' && s.routineDayId === routineDayId
+              ? {
+                  ...s,
+                  exercises: s.exercises.map((ex) =>
+                    ex.exerciseId === exerciseId ? { ...ex, ...spec } : ex
+                  ),
+                }
+              : s
           ),
         })),
 
@@ -741,7 +947,6 @@ export const useWorkoutStore = create<WorkoutStoreState>()(
             tpl.defaultRir ?? EXERCISE_CATEGORY_RULES[tpl.category].defaultTargetRir;
           const defaultReps = parseDefaultReps(tpl.targetRepRange);
 
-          // Determine percentages if TM-based (5/3/1, nSuns, Candito)
           let effectivePercentages = tpl.tmPercentages;
           let effectiveRepScheme: string[] | undefined;
           if (tpl.tmLiftKey && cycleWeekInfo?.percentages && activePreset?.id === 'wendler_531') {
@@ -763,7 +968,6 @@ export const useWorkoutStore = create<WorkoutStoreState>()(
               ? effectivePercentages.length
               : tpl.targetSets;
 
-          // StrongLifts 5x5 auto +2.5kg progression if previous session completed all sets & target reps
           let autoProgressedWeight: number | null = null;
           if (tpl.autoProgressionKg && prev && prev.sets.length >= tpl.targetSets) {
             const allHitTarget = prev.sets.every((ps) => ps.reps >= defaultReps && ps.weight > 0);
@@ -811,6 +1015,11 @@ export const useWorkoutStore = create<WorkoutStoreState>()(
             tmPercentages: effectivePercentages ? [...effectivePercentages] : undefined,
             autoProgressionKg: tpl.autoProgressionKg,
             isOtherGymMachine: false,
+            resistanceType: tpl.resistanceType ?? inferDefaultResistanceType(tpl.name),
+            weightUnit: tpl.weightUnit ?? 'kg',
+            isUnilateral: Boolean(tpl.isUnilateral),
+            unilateralMode: tpl.unilateralMode ?? 'per_side',
+            machineBrand: tpl.machineBrand,
             note:
               autoProgressedWeight !== null
                 ? `직전 5×5 완수! +${tpl.autoProgressionKg}kg 증량 제안(${autoProgressedWeight}kg) 자동 적용`
@@ -967,16 +1176,23 @@ export const useWorkoutStore = create<WorkoutStoreState>()(
         if (!session) return;
 
         const nowIso = new Date().toISOString();
-        const profile = state.userProfile;
+        const profile = normalizeUserProfile(state.userProfile);
 
         // Track cumulative per-muscle fractional sets in this session to filter out >11 sets junk volume
         const muscleRunningSets: Partial<Record<MuscleGroupId, number>> = {};
 
+        let nextPullExercise = profile.pullExercise;
         let nextPullReps = profile.pullupMaxReps;
+        let nextPullAdded = profile.pullAddedWeightKg;
+        let nextLatWeight = profile.latPulldownWeightKg;
+        let nextLatReps = profile.latPulldownReps;
         let nextPullLevel = profile.pullLevel;
+
+        let nextPushExercise = profile.pushExercise;
         let nextBenchWeight = profile.benchWeightKg;
         let nextBenchReps = profile.benchReps;
         let nextBenchLevel = profile.benchLevel;
+
         let nextLowerExercise = profile.lowerExercise;
         let nextLowerWeight = profile.lowerWeightKg;
         let nextLowerReps = profile.lowerReps;
@@ -985,10 +1201,10 @@ export const useWorkoutStore = create<WorkoutStoreState>()(
         let sessionBonusXp = 0;
         const gainReasons: string[] = [];
 
-        const currentBenchE1rm = calculateEpley1RM(profile.benchWeightKg, profile.benchReps);
-
         for (const ex of session.exercises) {
           const validCompletedSets: SetLog[] = [];
+          const unit = ex.weightUnit ?? 'kg';
+          const unilateralFactor = ex.isUnilateral ? 2 : 1;
 
           for (const st of ex.sets) {
             if (!st.completed) continue;
@@ -999,7 +1215,6 @@ export const useWorkoutStore = create<WorkoutStoreState>()(
             const nextPrimarySets = currentPrimarySets + FRACTIONAL_SET_WEIGHTS.PRIMARY;
             muscleRunningSets[ex.primaryMuscle] = nextPrimarySets;
 
-            // Secondary fractional tracking
             const uniqueSecs = new Set(ex.secondaryMuscles.filter((m) => m !== ex.primaryMuscle));
             for (const sec of uniqueSecs) {
               muscleRunningSets[sec] =
@@ -1014,7 +1229,7 @@ export const useWorkoutStore = create<WorkoutStoreState>()(
 
           if (validCompletedSets.length === 0) continue;
 
-          // Different-gym equipment: do NOT overwrite PR or previous record, only grant small completion XP within session cap
+          // Different-gym equipment: do NOT overwrite PR or previous record, only grant small completion XP
           if (ex.isOtherGymMachine) {
             if (sessionBonusXp < SESSION_MAX_BONUS_XP) {
               const add = Math.min(OTHER_GYM_COMPLETION_XP, SESSION_MAX_BONUS_XP - sessionBonusXp);
@@ -1026,60 +1241,101 @@ export const useWorkoutStore = create<WorkoutStoreState>()(
             continue;
           }
 
-          // Check benchmark axis PR update
+          // Check benchmark axis PR update (convert lb -> kg automatically)
           const axis = detectBenchmarkAxis(ex.exerciseName);
           let axisUpgraded = false;
 
-          if (axis === 'pull') {
-            const bestReps = Math.max(...validCompletedSets.map((s) => s.reps));
-            if (bestReps > nextPullReps) {
-              const calc = calculatePullupLevel(profile.bodyWeightKg, bestReps);
-              if (calc.level > nextPullLevel) {
-                nextPullReps = bestReps;
-                nextPullLevel = round1(calc.level);
-                axisUpgraded = true;
-                gainReasons.push(`턱걸이 기준축 갱신 (${bestReps}회)`);
-              }
-            }
-          } else if (axis === 'bench') {
+          if (axis === 'pullup') {
             let bestSet = validCompletedSets[0];
-            let bestE1rm = calculateEpley1RM(bestSet.weight, bestSet.reps);
+            let bestCalc = calculatePullupLevel(
+              profile.bodyWeightKg,
+              bestSet.reps,
+              toKg(bestSet.weight, unit)
+            );
             for (const st of validCompletedSets) {
-              const e1 = calculateEpley1RM(st.weight, st.reps);
-              if (e1 > bestE1rm) {
-                bestE1rm = e1;
+              const c = calculatePullupLevel(profile.bodyWeightKg, st.reps, toKg(st.weight, unit));
+              if (c.level > bestCalc.level) {
+                bestCalc = c;
                 bestSet = st;
               }
             }
-            if (bestE1rm > currentBenchE1rm) {
-              const calc = calculateBenchLevel(profile.bodyWeightKg, bestE1rm);
-              if (calc.level > nextBenchLevel) {
-                nextBenchWeight = bestSet.weight;
-                nextBenchReps = bestSet.reps;
-                nextBenchLevel = round1(calc.level);
-                axisUpgraded = true;
-                gainReasons.push(`벤치 기준축 e1RM 갱신 (${round1(bestE1rm)}kg)`);
+            if (round1(bestCalc.level) > nextPullLevel) {
+              nextPullExercise = 'pullup';
+              nextPullReps = bestSet.reps;
+              nextPullAdded = round1(toKg(bestSet.weight, unit));
+              nextPullLevel = round1(bestCalc.level);
+              axisUpgraded = true;
+              gainReasons.push(`턱걸이 기준축 갱신 (${bestSet.reps}회)`);
+            }
+          } else if (axis === 'lat_pulldown') {
+            let bestSet = validCompletedSets[0];
+            let bestWeightKg = toKg(bestSet.weight, unit);
+            let bestCalc = calculateLatPulldownLevel(profile.bodyWeightKg, bestWeightKg, bestSet.reps);
+            for (const st of validCompletedSets) {
+              const wKg = toKg(st.weight, unit);
+              const c = calculateLatPulldownLevel(profile.bodyWeightKg, wKg, st.reps);
+              if (c.level > bestCalc.level) {
+                bestCalc = c;
+                bestSet = st;
+                bestWeightKg = wKg;
               }
             }
-          } else if (axis === 'squat' || axis === 'leg_press') {
+            if (round1(bestCalc.level) > nextPullLevel) {
+              nextPullExercise = 'lat_pulldown';
+              nextLatWeight = round1(bestWeightKg);
+              nextLatReps = bestSet.reps;
+              nextPullLevel = round1(bestCalc.level);
+              axisUpgraded = true;
+              gainReasons.push(`랫풀다운 기준축 갱신 (e1RM ${round1(bestCalc.e1rm)}kg)`);
+            }
+          } else if (
+            axis === 'barbell_bench' ||
+            axis === 'dumbbell_press' ||
+            axis === 'chest_press_machine'
+          ) {
             let bestSet = validCompletedSets[0];
-            let bestE1rm = calculateEpley1RM(bestSet.weight, bestSet.reps);
+            let bestWKg = toKg(bestSet.weight, unit) * (axis === 'dumbbell_press' && ex.isUnilateral ? 2 : 1);
+            let bestE1rm = calculateEpley1RM(bestWKg, bestSet.reps);
             for (const st of validCompletedSets) {
-              const e1 = calculateEpley1RM(st.weight, st.reps);
+              const wKg = toKg(st.weight, unit) * (axis === 'dumbbell_press' && ex.isUnilateral ? 2 : 1);
+              const e1 = calculateEpley1RM(wKg, st.reps);
               if (e1 > bestE1rm) {
                 bestE1rm = e1;
                 bestSet = st;
+                bestWKg = wKg;
+              }
+            }
+            const calc = calculateBenchLevel(profile.bodyWeightKg, bestE1rm, axis);
+            if (round1(calc.level) > nextBenchLevel) {
+              nextPushExercise = axis;
+              nextBenchWeight = round1(bestWKg);
+              nextBenchReps = bestSet.reps;
+              nextBenchLevel = round1(calc.level);
+              axisUpgraded = true;
+              gainReasons.push(`상체 밀기 e1RM 갱신 (${round1(bestE1rm)}kg)`);
+            }
+          } else if (axis === 'squat' || axis === 'leg_press' || axis === 'leg_extension') {
+            let bestSet = validCompletedSets[0];
+            let bestWKg = toKg(bestSet.weight, unit) * unilateralFactor;
+            let bestE1rm = calculateEpley1RM(bestWKg, bestSet.reps);
+            for (const st of validCompletedSets) {
+              const wKg = toKg(st.weight, unit) * unilateralFactor;
+              const e1 = calculateEpley1RM(wKg, st.reps);
+              if (e1 > bestE1rm) {
+                bestE1rm = e1;
+                bestSet = st;
+                bestWKg = wKg;
               }
             }
             const calc = calculateLowerLevel(profile.bodyWeightKg, bestE1rm, axis);
-            if (calc.level > nextLowerLevel) {
+            if (round1(calc.level) > nextLowerLevel) {
               nextLowerExercise = axis;
-              nextLowerWeight = bestSet.weight;
+              nextLowerWeight = round1(bestWKg);
               nextLowerReps = bestSet.reps;
               nextLowerLevel = round1(calc.level);
               axisUpgraded = true;
               gainReasons.push(
-                `${axis === 'squat' ? '스쿼트' : '레그프레스'} 하체 기준축 갱신 (${round1(bestE1rm)}kg)`
+                `${LOWER_BENCHMARK_META[axis].shortLabel} 하체 기준축 갱신 (${round1(bestE1rm)}kg)`
               );
             }
           }
@@ -1093,14 +1349,18 @@ export const useWorkoutStore = create<WorkoutStoreState>()(
               session.id
             );
 
+            const prevTopKg = prev ? toKg(prev.topSet.weight, prev.weightUnit) : 0;
+            const prevTopE1 = prev ? calculateEpley1RM(prevTopKg, prev.topSet.reps) : 0;
+
             const beatPrevious = prev
-              ? validCompletedSets.some(
-                  (st) =>
-                    st.weight > prev.topSet.weight ||
-                    (st.weight === prev.topSet.weight && st.reps > prev.topSet.reps) ||
-                    calculateEpley1RM(st.weight, st.reps) >
-                      calculateEpley1RM(prev.topSet.weight, prev.topSet.reps)
-                )
+              ? validCompletedSets.some((st) => {
+                  const curKg = toKg(st.weight, unit);
+                  return (
+                    curKg > prevTopKg ||
+                    (Math.abs(curKg - prevTopKg) < 0.01 && st.reps > prev.topSet.reps) ||
+                    calculateEpley1RM(curKg, st.reps) > prevTopE1
+                  );
+                })
               : validCompletedSets.some((st) => st.reps > 0);
 
             if (beatPrevious) {
@@ -1144,9 +1404,14 @@ export const useWorkoutStore = create<WorkoutStoreState>()(
           activeSessionId: prev.activeSessionId === sessionId ? null : prev.activeSessionId,
           restTimer: initialRestTimer,
           userProfile: {
-            ...prev.userProfile,
+            ...normalizeUserProfile(prev.userProfile),
+            pullExercise: nextPullExercise,
             pullupMaxReps: nextPullReps,
+            pullAddedWeightKg: nextPullAdded,
+            latPulldownWeightKg: nextLatWeight,
+            latPulldownReps: nextLatReps,
             pullLevel: nextPullLevel,
+            pushExercise: nextPushExercise,
             benchWeightKg: nextBenchWeight,
             benchReps: nextBenchReps,
             benchLevel: nextBenchLevel,
@@ -1246,7 +1511,7 @@ export const useWorkoutStore = create<WorkoutStoreState>()(
         const state = get();
         const payload = {
           app: 'HyperTrack',
-          version: 2,
+          version: 3,
           exportedAt: new Date().toISOString(),
           data: {
             routines: state.routines,
@@ -1260,6 +1525,8 @@ export const useWorkoutStore = create<WorkoutStoreState>()(
             activePresetId: state.activePresetId,
             programCycleWeek: state.programCycleWeek,
             trainingMaxes: state.trainingMaxes,
+            boostMode: state.boostMode,
+            performanceDeclineWeeks: state.performanceDeclineWeeks,
           },
         };
         return JSON.stringify(payload, null, 2);
@@ -1290,7 +1557,7 @@ export const useWorkoutStore = create<WorkoutStoreState>()(
             vibrationEnabled:
               typeof data.vibrationEnabled === 'boolean' ? data.vibrationEnabled : true,
             userProfile: data.userProfile
-              ? { ...createInitialUserProfile(), ...data.userProfile }
+              ? normalizeUserProfile(data.userProfile)
               : current.userProfile,
             splitMode: data.splitMode ?? current.splitMode,
             activePresetId: data.activePresetId ?? current.activePresetId,
@@ -1301,6 +1568,13 @@ export const useWorkoutStore = create<WorkoutStoreState>()(
             trainingMaxes: data.trainingMaxes
               ? { ...DEFAULT_TRAINING_MAXES, ...data.trainingMaxes }
               : current.trainingMaxes,
+            boostMode: data.boostMode
+              ? normalizeBoostMode(data.boostMode)
+              : current.boostMode,
+            performanceDeclineWeeks:
+              typeof data.performanceDeclineWeeks === 'number'
+                ? data.performanceDeclineWeeks
+                : current.performanceDeclineWeeks,
           });
           return { ok: true };
         } catch {
@@ -1322,11 +1596,29 @@ export const useWorkoutStore = create<WorkoutStoreState>()(
           sessions: [],
           activeSessionId: null,
           restTimer: initialRestTimer,
+          performanceDeclineWeeks: 0,
         });
       },
     }),
     {
       name: 'hypertrack-workout-storage-v1',
+      merge: (persistedState, currentState) => {
+        const persisted = (persistedState ?? {}) as Partial<WorkoutStoreState>;
+        return {
+          ...currentState,
+          ...persisted,
+          userProfile: normalizeUserProfile(persisted.userProfile),
+          boostMode: normalizeBoostMode(persisted.boostMode),
+          trainingMaxes: {
+            ...DEFAULT_TRAINING_MAXES,
+            ...(persisted.trainingMaxes ?? {}),
+          },
+          performanceDeclineWeeks:
+            typeof persisted.performanceDeclineWeeks === 'number'
+              ? persisted.performanceDeclineWeeks
+              : 0,
+        };
+      },
       partialize: (state) => ({
         routines: state.routines,
         weeks: state.weeks,
@@ -1342,6 +1634,8 @@ export const useWorkoutStore = create<WorkoutStoreState>()(
         activePresetId: state.activePresetId,
         programCycleWeek: state.programCycleWeek,
         trainingMaxes: state.trainingMaxes,
+        boostMode: state.boostMode,
+        performanceDeclineWeeks: state.performanceDeclineWeeks,
       }),
     }
   )

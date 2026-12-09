@@ -1,10 +1,20 @@
-export type LowerBodyBenchmarkType = 'squat' | 'leg_press';
+export type PullBenchmarkType = 'pullup' | 'lat_pulldown';
+export type PushBenchmarkType = 'barbell_bench' | 'dumbbell_press' | 'chest_press_machine';
+export type LowerBodyBenchmarkType = 'squat' | 'leg_press' | 'leg_extension';
 
 export interface OnboardingInput {
   bodyWeightKg: number;
+  // ① 상체 당기기 (가중치 30%)
+  pullExercise: PullBenchmarkType;
   pullupMaxReps: number;
+  pullAddedWeightKg?: number;
+  latPulldownWeightKg?: number;
+  latPulldownReps?: number;
+  // ② 상체 밀기 (가중치 35%)
+  pushExercise: PushBenchmarkType;
   benchWeightKg: number;
   benchReps: number;
+  // ③ 하체 (가중치 35%)
   lowerExercise: LowerBodyBenchmarkType;
   lowerWeightKg: number;
   lowerReps: number;
@@ -16,9 +26,13 @@ export interface AxisLevelBreakdown {
   lowerLevel: number;
   totalLevel: number;
   pullEffectiveReps: number;
+  pullE1rm: number;
+  pullRatio: number;
   benchE1rm: number;
+  benchBarbellEqE1rm: number;
   benchRatio: number;
   lowerE1rm: number;
+  lowerSquatEqE1rm: number;
   lowerSquatEqRatio: number;
 }
 
@@ -52,6 +66,70 @@ export const SESSION_MAX_BONUS_XP = 0.15;
 export const EXERCISE_PR_BONUS_XP = 0.05;
 export const OTHER_GYM_COMPLETION_XP = 0.03;
 
+export const PULL_BENCHMARK_META: Record<
+  PullBenchmarkType,
+  { label: string; shortLabel: string; factorNote: string }
+> = {
+  pullup: {
+    label: '맨몸/중량 턱걸이',
+    shortLabel: '턱걸이',
+    factorNote: 'k=(BW/75)^0.35 · 기준 28회',
+  },
+  lat_pulldown: {
+    label: '랫풀다운',
+    shortLabel: '랫풀다운',
+    factorNote: '체중 대비 e1RM 비율 환산',
+  },
+};
+
+export const PUSH_BENCHMARK_META: Record<
+  PushBenchmarkType,
+  { label: string; shortLabel: string; factor: number; factorNote: string }
+> = {
+  barbell_bench: {
+    label: '바벨 벤치프레스',
+    shortLabel: '바벨 벤치',
+    factor: 1.0,
+    factorNote: '×1.00 (기준)',
+  },
+  dumbbell_press: {
+    label: '덤벨 프레스 (양손 합계)',
+    shortLabel: '덤벨 프레스',
+    factor: 1.1,
+    factorNote: '×1.10 바벨 등가 보정',
+  },
+  chest_press_machine: {
+    label: '체스트 프레스 머신',
+    shortLabel: '체스트 머신',
+    factor: 1.1,
+    factorNote: '×1.10 바벨 등가 보정',
+  },
+};
+
+export const LOWER_BENCHMARK_META: Record<
+  LowerBodyBenchmarkType,
+  { label: string; shortLabel: string; factor: number; factorNote: string }
+> = {
+  squat: {
+    label: '바벨 스쿼트',
+    shortLabel: '바벨 스쿼트',
+    factor: 1.0,
+    factorNote: '×1.00 (기준)',
+  },
+  leg_press: {
+    label: '45° 레그프레스',
+    shortLabel: '45° 레그프레스',
+    factor: 0.6,
+    factorNote: '×0.60 스쿼트 등가',
+  },
+  leg_extension: {
+    label: '레그 익스텐션',
+    shortLabel: '레그 익스텐션',
+    factor: 0.85,
+    factorNote: '×0.85 스쿼트 등가',
+  },
+};
+
 export function clamp(val: number, min: number, max: number): number {
   if (!Number.isFinite(val)) return min;
   return Math.min(max, Math.max(min, val));
@@ -74,49 +152,105 @@ export function calculateEpley1RM(weightKg: number, reps: number): number {
 }
 
 /**
- * 턱걸이 체중 보정 유효 횟수 & 레벨
- * k = (BW / 75)^0.35
- * R_eff = R_pull * k
- * Lv_pull = clamp(100 * (R_eff / 25)^0.75, 1, 100)
+ * ① 상체 당기기 (가중치 30%)
+ * - 맨몸/중량 턱걸이:
+ *   k = (BW / 75)^0.35
+ *   중량 턱걸이 시 Epley 등가 맨몸 반복수 R_eq = 30 * ((BW + added)*(1 + R/30)/BW - 1) (added=0이면 R 그대로)
+ *   R_eff = R_eq * k
+ *   Lv_pull = clamp(100 * (R_eff / 28)^0.75, 1, 100)
+ * - 랫풀다운:
+ *   체중 대비 e1RM 비율 X_lat = e1RM / BW -> Lv_pull = clamp(100 * ((X_lat - 0.50) / 1.55)^0.75, 1, 100)
  */
-export function calculatePullupLevel(bodyWeightKg: number, pullupMaxReps: number): {
+export function calculatePullupLevel(
+  bodyWeightKg: number,
+  pullupMaxReps: number,
+  addedWeightKg = 0
+): {
   level: number;
   effectiveReps: number;
-} {
-  const bw = Math.max(30, bodyWeightKg || 75);
-  const k = Math.pow(bw / 75, 0.35);
-  const effectiveReps = Math.max(0, pullupMaxReps) * k;
-  const raw = effectiveReps > 0 ? 100 * Math.pow(effectiveReps / 25, 0.75) : 0;
-  return {
-    level: clamp(raw, 1, 100),
-    effectiveReps,
-  };
-}
-
-/**
- * 벤치프레스 비율 & 레벨
- * X_bench = e1RM_bench / BW
- * Lv_bench = clamp(100 * ((X_bench - 0.30) / 1.55)^0.75, 1, 100)
- */
-export function calculateBenchLevel(bodyWeightKg: number, benchE1rm: number): {
-  level: number;
+  e1rm: number;
   ratio: number;
 } {
   const bw = Math.max(30, bodyWeightKg || 75);
-  const ratio = Math.max(0, benchE1rm) / bw;
-  const base = Math.max(0, (ratio - 0.3) / 1.55);
-  const raw = base > 0 ? 100 * Math.pow(base, 0.75) : 0;
+  const reps = Math.max(0, pullupMaxReps || 0);
+  const added = Math.max(0, addedWeightKg || 0);
+  const k = Math.pow(bw / 75, 0.35);
+
+  const totalLoad = bw + added;
+  const e1rm = reps > 0 ? calculateEpley1RM(totalLoad, reps) : 0;
+  const equivBwReps =
+    reps > 0 && added > 0
+      ? Math.max(reps, 30 * (e1rm / bw - 1))
+      : reps;
+
+  const effectiveReps = equivBwReps * k;
+  const raw = effectiveReps > 0 ? 100 * Math.pow(effectiveReps / 28, 0.75) : 0;
   return {
     level: clamp(raw, 1, 100),
+    effectiveReps,
+    e1rm,
+    ratio: e1rm / bw,
+  };
+}
+
+export function calculateLatPulldownLevel(
+  bodyWeightKg: number,
+  weightKg: number,
+  reps: number
+): {
+  level: number;
+  effectiveReps: number;
+  e1rm: number;
+  ratio: number;
+} {
+  const bw = Math.max(30, bodyWeightKg || 75);
+  const e1rm = calculateEpley1RM(Math.max(0, weightKg || 0), Math.max(0, reps || 0));
+  const ratio = e1rm / bw;
+  const base = Math.max(0, (ratio - 0.5) / 1.55);
+  const raw = base > 0 ? 100 * Math.pow(base, 0.75) : 0;
+  const effectiveReps = base * 28;
+  return {
+    level: clamp(raw, 1, 100),
+    effectiveReps,
+    e1rm,
     ratio,
   };
 }
 
 /**
- * 하체 스쿼트 환산 비율 & 레벨
- * 바벨 스쿼트: e1RM / BW
- * 45도 레그프레스: (e1RM * 0.60) / BW
- * Lv_lower = clamp(100 * ((X_lower - 0.50) / 1.90)^0.75, 1, 100)
+ * ② 상체 밀기 (가중치 35%)
+ * - 바벨 벤치: X_bench = e1RM / BW
+ * - 덤벨 프레스 / 체스트 프레스 머신: 바벨 등가 보정계수 1.10 적용 (e1RM * 1.10 / BW)
+ * - Lv_push = clamp(100 * ((X_bench - 0.30) / 1.75)^0.75, 1, 100)
+ */
+export function calculateBenchLevel(
+  bodyWeightKg: number,
+  pushE1rm: number,
+  pushExercise: PushBenchmarkType = 'barbell_bench'
+): {
+  level: number;
+  ratio: number;
+  barbellEqE1rm: number;
+} {
+  const bw = Math.max(30, bodyWeightKg || 75);
+  const factor = PUSH_BENCHMARK_META[pushExercise]?.factor ?? 1.0;
+  const barbellEqE1rm = Math.max(0, pushE1rm) * factor;
+  const ratio = barbellEqE1rm / bw;
+  const base = Math.max(0, (ratio - 0.3) / 1.75);
+  const raw = base > 0 ? 100 * Math.pow(base, 0.75) : 0;
+  return {
+    level: clamp(raw, 1, 100),
+    ratio,
+    barbellEqE1rm,
+  };
+}
+
+/**
+ * ③ 하체 (가중치 35%)
+ * - 바벨 스쿼트: ×1.00
+ * - 45도 레그프레스: ×0.60 스쿼트 등가 환산
+ * - 레그 익스텐션: ×0.85 스쿼트 등가 환산
+ * - Lv_lower = clamp(100 * ((X_lower - 0.50) / 2.10)^0.75, 1, 100)
  */
 export function calculateLowerLevel(
   bodyWeightKg: number,
@@ -125,28 +259,48 @@ export function calculateLowerLevel(
 ): {
   level: number;
   squatEqRatio: number;
+  squatEqE1rm: number;
 } {
   const bw = Math.max(30, bodyWeightKg || 75);
-  const adjustedE1rm = lowerExercise === 'leg_press' ? lowerE1rm * 0.6 : lowerE1rm;
-  const squatEqRatio = Math.max(0, adjustedE1rm) / bw;
-  const base = Math.max(0, (squatEqRatio - 0.5) / 1.9);
+  const factor = LOWER_BENCHMARK_META[lowerExercise]?.factor ?? 1.0;
+  const squatEqE1rm = Math.max(0, lowerE1rm) * factor;
+  const squatEqRatio = squatEqE1rm / bw;
+  const base = Math.max(0, (squatEqRatio - 0.5) / 2.1);
   const raw = base > 0 ? 100 * Math.pow(base, 0.75) : 0;
   return {
     level: clamp(raw, 1, 100),
     squatEqRatio,
+    squatEqE1rm,
   };
 }
 
 /**
  * 3축 종합 레벨 계산
- * Total_Lv = (Lv_pull * 0.30) + (Lv_bench * 0.35) + (Lv_lower * 0.35)
+ * Total_Lv = (Lv_pull * 0.30) + (Lv_push * 0.35) + (Lv_lower * 0.35)
  */
 export function calculateAssessmentLevels(input: OnboardingInput): AxisLevelBreakdown {
-  const pull = calculatePullupLevel(input.bodyWeightKg, input.pullupMaxReps);
+  const pullExercise = input.pullExercise ?? 'pullup';
+  const pushExercise = input.pushExercise ?? 'barbell_bench';
+  const lowerExercise = input.lowerExercise ?? 'squat';
+
+  const pull =
+    pullExercise === 'lat_pulldown'
+      ? calculateLatPulldownLevel(
+          input.bodyWeightKg,
+          input.latPulldownWeightKg ?? 0,
+          input.latPulldownReps ?? 0
+        )
+      : calculatePullupLevel(
+          input.bodyWeightKg,
+          input.pullupMaxReps,
+          input.pullAddedWeightKg ?? 0
+        );
+
   const benchE1rm = calculateEpley1RM(input.benchWeightKg, input.benchReps);
-  const bench = calculateBenchLevel(input.bodyWeightKg, benchE1rm);
+  const bench = calculateBenchLevel(input.bodyWeightKg, benchE1rm, pushExercise);
+
   const lowerE1rm = calculateEpley1RM(input.lowerWeightKg, input.lowerReps);
-  const lower = calculateLowerLevel(input.bodyWeightKg, lowerE1rm, input.lowerExercise);
+  const lower = calculateLowerLevel(input.bodyWeightKg, lowerE1rm, lowerExercise);
 
   const rawTotal = pull.level * 0.3 + bench.level * 0.35 + lower.level * 0.35;
   return {
@@ -155,9 +309,13 @@ export function calculateAssessmentLevels(input: OnboardingInput): AxisLevelBrea
     lowerLevel: round1(lower.level),
     totalLevel: round1(clamp(rawTotal, 1, 100)),
     pullEffectiveReps: round1(pull.effectiveReps),
+    pullE1rm: round1(pull.e1rm),
+    pullRatio: round2(pull.ratio),
     benchE1rm: round1(benchE1rm),
+    benchBarbellEqE1rm: round1(bench.barbellEqE1rm),
     benchRatio: round2(bench.ratio),
     lowerE1rm: round1(lowerE1rm),
+    lowerSquatEqE1rm: round1(lower.squatEqE1rm),
     lowerSquatEqRatio: round2(lower.squatEqRatio),
   };
 }
@@ -177,8 +335,6 @@ export function computeCompositeLevel(
 
 /**
  * 초기 등급별 주간 볼륨 자동 처방
- * Lv.1~20: 6~10세트 / Lv.21~40: 8~12세트 / Lv.41~59: 10~15세트
- * Lv.60~79: 12~18세트 / Lv.80+: 14~20세트
  */
 export function getWeeklyVolumePrescription(level: number): WeeklyVolumePrescription {
   const lv = clamp(level, 1, 100);
@@ -395,9 +551,18 @@ export function getNextLevelProgress(level: number): {
 }
 
 /**
- * 종목명으로부터 3대 기준축(턱걸이 / 바벨 벤치 / 바벨 스쿼트·레그프레스) 판별
+ * 종목명으로부터 3대 기준축(대체 종목 포함) 판별
  */
-export type BenchmarkAxisType = 'pull' | 'bench' | 'squat' | 'leg_press' | null;
+export type BenchmarkAxisType =
+  | 'pullup'
+  | 'lat_pulldown'
+  | 'barbell_bench'
+  | 'dumbbell_press'
+  | 'chest_press_machine'
+  | 'squat'
+  | 'leg_press'
+  | 'leg_extension'
+  | null;
 
 export function detectBenchmarkAxis(exerciseName: string): BenchmarkAxisType {
   const lower = exerciseName.toLowerCase();
@@ -412,19 +577,40 @@ export function detectBenchmarkAxis(exerciseName: string): BenchmarkAxisType {
     lower.includes('chin-up') ||
     lower.includes('chinup')
   ) {
-    return 'pull';
+    return 'pullup';
   }
 
-  // Barbell Flat Bench Press (exclude dumbbell or pure incline unless explicitly barbell bench)
+  // Lat Pulldown
+  if (
+    lower.includes('랫풀다운') ||
+    lower.includes('랫 풀다운') ||
+    lower.includes('lat pulldown') ||
+    lower.includes('pulldown')
+  ) {
+    return 'lat_pulldown';
+  }
+
+  // Push patterns
   const isBench =
     lower.includes('벤치프레스') || lower.includes('벤치 프레스') || lower.includes('bench press');
   const isDumbbell = lower.includes('덤벨') || lower.includes('dumbbell') || lower.includes('db');
   const isIncline = lower.includes('인클라인') || lower.includes('incline');
+  const isChestPressMachine =
+    lower.includes('체스트 프레스') ||
+    lower.includes('체스트프레스') ||
+    lower.includes('chest press');
+
   if (isBench && !isDumbbell && !isIncline) {
-    return 'bench';
+    return 'barbell_bench';
+  }
+  if (isChestPressMachine) {
+    return 'chest_press_machine';
+  }
+  if (isDumbbell && (lower.includes('프레스') || lower.includes('press')) && !lower.includes('숄더') && !lower.includes('shoulder') && !lower.includes('오버헤드')) {
+    return 'dumbbell_press';
   }
 
-  // Barbell Back Squat (exclude split/bulgarian/goblet/hack-only)
+  // Barbell Back Squat (exclude split/bulgarian/goblet)
   const isSquat = lower.includes('스쿼트') || lower.includes('squat');
   const isExcludedSquat =
     lower.includes('불가리안') ||
@@ -444,6 +630,15 @@ export function detectBenchmarkAxis(exerciseName: string): BenchmarkAxisType {
     !lower.includes('calf')
   ) {
     return 'leg_press';
+  }
+
+  // Leg Extension
+  if (
+    lower.includes('레그 익스텐션') ||
+    lower.includes('레그익스텐션') ||
+    lower.includes('leg extension')
+  ) {
+    return 'leg_extension';
   }
 
   return null;
