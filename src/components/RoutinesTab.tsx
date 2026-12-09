@@ -12,17 +12,16 @@ import {
   Plus,
   Repeat,
   RotateCcw,
-  Sliders,
+  SlidersHorizontal,
   Sparkles,
-  Tag,
   Trash2,
-  Wrench,
   X,
 } from 'lucide-react';
 import {
   getNextCyclicRoutineId,
   useWorkoutStore,
   type ExerciseTemplate,
+  type RoutineDay,
   type TrainingMaxMap,
 } from '../store/useWorkoutStore';
 import {
@@ -30,8 +29,6 @@ import {
   FRACTIONAL_SET_WEIGHTS,
   MUSCLE_GROUP_ORDER,
   MUSCLE_VOLUME_LANDMARKS,
-  type ExerciseCategory,
-  type MuscleGroupId,
 } from '../constants/hypertrophyRules';
 import {
   PROGRAM_FAMILY_META,
@@ -42,134 +39,18 @@ import {
   type SplitMode,
 } from '../constants/programPresets';
 import {
-  POPULAR_MACHINE_BRANDS,
-  RESISTANCE_TYPES,
   RESISTANCE_TYPE_META,
   UNILATERAL_MODE_META,
   formatBodyweightBadgeLabel,
   formatWeightValue,
-  getEffectiveBodyWeightKg,
   inferDefaultResistanceType,
-  type ResistanceType,
-  type UnilateralMode,
-  type WeightUnit,
 } from '../constants/equipmentSpecs';
 import { formatSeconds } from '../utils/audioAlert';
 import { ScienceInfoButton } from './ScienceInfoButton';
+import { ExerciseDeckTab } from './ExerciseDeckTab';
+import { ExerciseDeckPickerModal } from './ExerciseDeckPickerModal';
+import { ExerciseCardFormModal, type ExerciseFormPayload } from './ExerciseCardFormModal';
 import type { RoutinesSubTab } from '../types/navigation';
-
-interface ExerciseFormState {
-  name: string;
-  category: ExerciseCategory;
-  primaryMuscle: MuscleGroupId;
-  secondaryMuscles: MuscleGroupId[];
-  baseWeight: string;
-  targetSets: string;
-  targetRepRange: string;
-  restSeconds: string;
-  resistanceType: ResistanceType;
-  weightUnit: WeightUnit;
-  isUnilateral: boolean;
-  unilateralMode: UnilateralMode;
-  machineBrand: string;
-  note: string;
-}
-
-const DEFAULT_FORM: ExerciseFormState = {
-  name: '',
-  category: 'compound',
-  primaryMuscle: 'chest',
-  secondaryMuscles: ['triceps'],
-  baseWeight: '0',
-  targetSets: '3',
-  targetRepRange: '8–12',
-  restSeconds: '150',
-  resistanceType: 'free_weight',
-  weightUnit: 'kg',
-  isUnilateral: false,
-  unilateralMode: 'per_side',
-  machineBrand: '',
-  note: '',
-};
-
-function sanitizeDecimalInput(raw: string): string {
-  const cleaned = raw.replace(/[^0-9.]/g, '');
-  const dotIdx = cleaned.indexOf('.');
-  const singleDot =
-    dotIdx === -1
-      ? cleaned
-      : cleaned.slice(0, dotIdx + 1) + cleaned.slice(dotIdx + 1).replace(/\./g, '');
-  if (singleDot.length > 1 && singleDot.startsWith('0') && singleDot[1] !== '.') {
-    return singleDot.replace(/^0+/, '') || '0';
-  }
-  return singleDot;
-}
-
-function sanitizeIntegerInput(raw: string): string {
-  const digits = raw.replace(/\D/g, '');
-  if (digits.length > 1 && digits.startsWith('0')) {
-    return digits.replace(/^0+/, '') || '0';
-  }
-  return digits;
-}
-
-function InlineDraftInput({
-  id,
-  value,
-  inputMode,
-  sanitize,
-  defaultOnEmpty,
-  onCommit,
-  ariaLabel,
-  className,
-  placeholder,
-  dataTestId,
-}: {
-  id: string;
-  value: string;
-  inputMode: 'decimal' | 'numeric' | 'text';
-  sanitize?: (val: string) => string;
-  defaultOnEmpty: string;
-  onCommit: (val: string) => void;
-  ariaLabel: string;
-  className: string;
-  placeholder?: string;
-  dataTestId?: string;
-}) {
-  const [draft, setDraft] = useState(value);
-  const [focused, setFocused] = useState(false);
-
-  useEffect(() => {
-    if (!focused) {
-      setDraft(value);
-    }
-  }, [value, focused]);
-
-  return (
-    <input
-      id={id}
-      data-testid={dataTestId}
-      type="text"
-      inputMode={inputMode}
-      value={draft}
-      placeholder={placeholder}
-      onFocus={() => setFocused(true)}
-      onChange={(e) => {
-        const next = sanitize ? sanitize(e.target.value) : e.target.value;
-        setDraft(next);
-      }}
-      onBlur={() => {
-        setFocused(false);
-        const trimmed = draft.trim();
-        const finalVal = trimmed === '' ? defaultOnEmpty : trimmed;
-        setDraft(finalVal);
-        onCommit(finalVal);
-      }}
-      aria-label={ariaLabel}
-      className={className}
-    />
-  );
-}
 
 const SPLIT_MODES: SplitMode[] = ['loop_2', 'loop_3', 'split_4', 'free'];
 
@@ -187,6 +68,7 @@ interface RoutinesTabProps {
 
 export function RoutinesTab({ subTab, onChangeSubTab }: RoutinesTabProps) {
   const routines = useWorkoutStore((s) => s.routines);
+  const exerciseDeck = useWorkoutStore((s) => s.exerciseDeck);
   const sessions = useWorkoutStore((s) => s.sessions);
   const splitMode = useWorkoutStore((s) => s.splitMode);
   const activePresetId = useWorkoutStore((s) => s.activePresetId);
@@ -201,25 +83,32 @@ export function RoutinesTab({ subTab, onChangeSubTab }: RoutinesTabProps) {
   const renameRoutineDay = useWorkoutStore((s) => s.renameRoutineDay);
   const addRoutineDay = useWorkoutStore((s) => s.addRoutineDay);
   const deleteRoutineDay = useWorkoutStore((s) => s.deleteRoutineDay);
-  const addExerciseToRoutine = useWorkoutStore((s) => s.addExerciseToRoutine);
+  const addExerciseCard = useWorkoutStore((s) => s.addExerciseCard);
+  const assembleCardIntoRoutine = useWorkoutStore((s) => s.assembleCardIntoRoutine);
   const updateExerciseInRoutine = useWorkoutStore((s) => s.updateExerciseInRoutine);
-  const updateExerciseEquipmentSpec = useWorkoutStore((s) => s.updateExerciseEquipmentSpec);
   const deleteExerciseFromRoutine = useWorkoutStore((s) => s.deleteExerciseFromRoutine);
   const moveExerciseInRoutine = useWorkoutStore((s) => s.moveExerciseInRoutine);
   const resetRoutinesToDefault = useWorkoutStore((s) => s.resetRoutinesToDefault);
 
   const [selectedDayId, setSelectedDayId] = useState(routines[0]?.id ?? 'upper_a');
-  const [modalOpen, setModalOpen] = useState(false);
   const [presetToast, setPresetToast] = useState<string | null>(null);
   const [familyFilter, setFamilyFilter] = useState<'all' | ProgramFamily>('all');
-  const [editingExerciseId, setEditingExerciseId] = useState<string | null>(null);
-  const [form, setForm] = useState<ExerciseFormState>(DEFAULT_FORM);
-  const [resistanceTypeTouched, setResistanceTypeTouched] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
 
-  // Inline routine rename state
+  // Routine list action menu (SlidersHorizontal -> [연필 · 빨간 삭제 · 닫기]) & delete confirm modal
+  const [actionMenuDayId, setActionMenuDayId] = useState<string | null>(null);
   const [editingDayId, setEditingDayId] = useState<string | null>(null);
   const [editingDayName, setEditingDayName] = useState('');
+  const [pendingDeleteRoutine, setPendingDeleteRoutine] = useState<RoutineDay | null>(null);
+
+  // Deck assembly picker & card form modal (create_and_assemble / override_routine)
+  const [deckPickerOpen, setDeckPickerOpen] = useState(false);
+  const [formModalMode, setFormModalMode] = useState<
+    'create_and_assemble' | 'override_routine' | null
+  >(null);
+  const [editingRoutineExercise, setEditingRoutineExercise] = useState<ExerciseTemplate | null>(
+    null
+  );
 
   useEffect(() => {
     if (!routines.some((r) => r.id === selectedDayId) && routines[0]) {
@@ -235,7 +124,7 @@ export function RoutinesTab({ subTab, onChangeSubTab }: RoutinesTabProps) {
   );
 
   const plannedFractional = useMemo(() => {
-    const map: Partial<Record<MuscleGroupId, number>> = {};
+    const map: Partial<Record<(typeof MUSCLE_GROUP_ORDER)[number], number>> = {};
     if (!activeRoutine) return [];
     for (const ex of activeRoutine.exercises) {
       map[ex.primaryMuscle] =
@@ -253,6 +142,7 @@ export function RoutinesTab({ subTab, onChangeSubTab }: RoutinesTabProps) {
   }, [activeRoutine]);
 
   const beginInlineRename = (dayId: string, currentName: string) => {
+    setActionMenuDayId(null);
     setEditingDayId(dayId);
     setEditingDayName(currentName);
   };
@@ -265,98 +155,36 @@ export function RoutinesTab({ subTab, onChangeSubTab }: RoutinesTabProps) {
     setEditingDayName('');
   };
 
-  const openAddModal = () => {
-    setEditingExerciseId(null);
-    setResistanceTypeTouched(false);
-    const isLower =
-      selectedDayId.toLowerCase().includes('lower') ||
-      selectedDayId.toLowerCase().includes('legs');
-    setForm({
-      ...DEFAULT_FORM,
-      primaryMuscle: isLower ? 'quads' : 'chest',
-      secondaryMuscles: isLower ? ['glutes'] : ['triceps'],
-    });
-    setModalOpen(true);
-  };
-
-  const openEditModal = (ex: ExerciseTemplate) => {
-    setEditingExerciseId(ex.id);
-    setResistanceTypeTouched(true);
-    setForm({
-      name: ex.name,
-      category: ex.category,
-      primaryMuscle: ex.primaryMuscle,
-      secondaryMuscles: [...ex.secondaryMuscles],
-      baseWeight: String(ex.baseWeight ?? 0),
-      targetSets: String(ex.targetSets),
-      targetRepRange: ex.targetRepRange,
-      restSeconds: String(ex.restSeconds),
-      resistanceType: ex.resistanceType ?? inferDefaultResistanceType(ex.name),
-      weightUnit: ex.weightUnit ?? 'kg',
-      isUnilateral: Boolean(ex.isUnilateral),
-      unilateralMode: ex.unilateralMode ?? 'per_side',
-      machineBrand: ex.machineBrand ?? '',
-      note: ex.note ?? '',
-    });
-    setModalOpen(true);
-  };
-
-  const handleCategoryChange = (cat: ExerciseCategory) => {
-    setForm((prev) => ({
-      ...prev,
-      category: cat,
-      restSeconds: String(EXERCISE_CATEGORY_RULES[cat].defaultRestSeconds),
-    }));
-  };
-
-  const toggleSecondaryMuscle = (muscleId: MuscleGroupId) => {
-    if (muscleId === form.primaryMuscle) return;
-    setForm((prev) => ({
-      ...prev,
-      secondaryMuscles: prev.secondaryMuscles.includes(muscleId)
-        ? prev.secondaryMuscles.filter((m) => m !== muscleId)
-        : [...prev.secondaryMuscles, muscleId],
-    }));
-  };
-
-  const handleSave = (e: React.FormEvent) => {
-    e.preventDefault();
-    const trimmed = form.name.trim();
-    if (!trimmed || !activeRoutine) return;
-
-    const parsedBaseWeight = form.baseWeight.trim() === '' ? 0 : parseFloat(form.baseWeight);
-    const parsedTargetSets = form.targetSets.trim() === '' ? 3 : parseInt(form.targetSets, 10);
-    const parsedRestSeconds = form.restSeconds.trim() === '' ? 90 : parseInt(form.restSeconds, 10);
-
-    const payload: Omit<ExerciseTemplate, 'id'> = {
-      name: trimmed,
-      category: form.category,
-      primaryMuscle: form.primaryMuscle,
-      secondaryMuscles: form.secondaryMuscles.filter((m) => m !== form.primaryMuscle),
-      baseWeight: Math.max(0, Number.isFinite(parsedBaseWeight) ? parsedBaseWeight : 0),
-      targetSets: Math.max(1, Math.min(12, Number.isFinite(parsedTargetSets) ? parsedTargetSets : 3)),
-      targetRepRange: form.targetRepRange.trim() || '10',
-      restSeconds: Math.max(30, Math.min(360, Number.isFinite(parsedRestSeconds) ? parsedRestSeconds : 90)),
-      resistanceType: form.resistanceType,
-      weightUnit: form.weightUnit,
-      isUnilateral: form.isUnilateral,
-      unilateralMode: form.unilateralMode,
-      machineBrand: form.machineBrand.trim() || undefined,
-      note: form.note.trim() || undefined,
-    };
-
-    if (editingExerciseId) {
-      updateExerciseInRoutine(activeRoutine.id, editingExerciseId, payload);
-    } else {
-      addExerciseToRoutine(activeRoutine.id, payload);
+  const handleAddRoutine = () => {
+    const newId = addRoutineDay(`루틴 ${routines.length + 1}`);
+    if (newId) {
+      setSelectedDayId(newId);
     }
-    setModalOpen(false);
   };
+
+  const handleFormModalSubmit = (payload: ExerciseFormPayload) => {
+    if (!activeRoutine) return;
+    if (formModalMode === 'override_routine' && editingRoutineExercise) {
+      updateExerciseInRoutine(activeRoutine.id, editingRoutineExercise.id, payload);
+    } else if (formModalMode === 'create_and_assemble') {
+      const created = addExerciseCard(payload);
+      assembleCardIntoRoutine(activeRoutine.id, created.id);
+    }
+    setFormModalMode(null);
+    setEditingRoutineExercise(null);
+  };
+
+  // =========================================================================
+  // SUB-TAB 3: [종목별 설정] — 마스터 종목 카드 덱 관리
+  // =========================================================================
+  if (subTab === 'equipment') {
+    return <ExerciseDeckTab />;
+  }
 
   if (!activeRoutine) return null;
 
   // =========================================================================
-  // SUB-TAB 2: [프로그램] — 12종 글로벌 프리셋 자동 파라미터 연동
+  // SUB-TAB 4: [프로그램] — 12종 글로벌 프리셋 자동 파라미터 연동
   // =========================================================================
   if (subTab === 'programs') {
     const families: ProgramFamily[] =
@@ -614,7 +442,7 @@ export function RoutinesTab({ subTab, onChangeSubTab }: RoutinesTabProps) {
   }
 
   // =========================================================================
-  // SUB-TAB 3: [분할·순환] — 2/3/4/자유 분할 전환, NEXT 자동 배지, 루틴명 편집
+  // SUB-TAB 2: [분할·순환] — 2/3/4/자유 분할 전환, NEXT 자동 배지, 루틴명 편집
   // =========================================================================
   if (subTab === 'split') {
     return (
@@ -670,32 +498,22 @@ export function RoutinesTab({ subTab, onChangeSubTab }: RoutinesTabProps) {
           </div>
         </section>
 
-        {/* Routine Order & Inline Rename List */}
+        {/* Routine Order & Action Menu List */}
         <section className="rounded-3xl border border-slate-800 bg-slate-900/70 p-3.5 space-y-2.5">
-          <div className="flex items-center justify-between gap-2">
-            <div>
-              <h2 className="text-xs font-bold text-slate-200">
-                현재 순환 루틴 목록 ({routines.length}개)
-              </h2>
-              <p className="text-[11px] text-slate-400">
-                연필 아이콘을 눌러 루틴 이름을 자유롭게 수정할 수 있습니다
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => addRoutineDay(`루틴 ${routines.length + 1}`)}
-              data-testid="split-add-routine-btn"
-              className="inline-flex h-8 shrink-0 items-center gap-1 whitespace-nowrap rounded-xl bg-emerald-500 px-2.5 text-[11px] font-bold text-slate-950 active:scale-95"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              추가
-            </button>
+          <div>
+            <h2 className="text-xs font-bold text-slate-200">
+              현재 순환 루틴 목록 ({routines.length}개)
+            </h2>
+            <p className="text-[11px] text-slate-400">
+              우측 조절 아이콘을 눌러 루틴 이름을 수정하거나 삭제할 수 있습니다
+            </p>
           </div>
 
           <div className="space-y-2">
             {routines.map((day, idx) => {
               const isNext = nextCyclicId === day.id;
               const isEditing = editingDayId === day.id;
+              const isActionOpen = actionMenuDayId === day.id;
               return (
                 <div
                   key={day.id}
@@ -764,22 +582,45 @@ export function RoutinesTab({ subTab, onChangeSubTab }: RoutinesTabProps) {
 
                     {!isEditing && (
                       <div className="flex items-center gap-1 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => beginInlineRename(day.id, day.name)}
-                          aria-label={`${day.name} 이름 수정`}
-                          className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-800 bg-slate-900 text-slate-300 hover:text-emerald-300"
-                        >
-                          <Pencil className="h-3.5 w-3.5" />
-                        </button>
-                        {routines.length > 1 && (
+                        {isActionOpen ? (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => beginInlineRename(day.id, day.name)}
+                              aria-label={`${day.name} 수정`}
+                              className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-700 bg-slate-800 text-slate-200"
+                            >
+                              <Pencil className="h-3.5 w-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              disabled={routines.length <= 1}
+                              onClick={() => {
+                                setActionMenuDayId(null);
+                                setPendingDeleteRoutine(day);
+                              }}
+                              aria-label={`${day.name} 삭제`}
+                              className="flex h-8 w-8 items-center justify-center rounded-lg border border-red-500/40 bg-red-500/15 text-red-400 disabled:opacity-35"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setActionMenuDayId(null)}
+                              aria-label="닫기"
+                              className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-800 bg-slate-900 text-slate-400"
+                            >
+                              <X className="h-3.5 w-3.5" />
+                            </button>
+                          </>
+                        ) : (
                           <button
                             type="button"
-                            onClick={() => deleteRoutineDay(day.id)}
-                            aria-label={`${day.name} 삭제`}
-                            className="flex h-8 w-8 items-center justify-center rounded-lg bg-rose-500/10 text-rose-400"
+                            onClick={() => setActionMenuDayId(day.id)}
+                            aria-label={`${day.name} 조절`}
+                            className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-800 bg-slate-900 text-slate-300 hover:text-emerald-300"
                           >
-                            <Trash2 className="h-3.5 w-3.5" />
+                            <SlidersHorizontal className="h-3.5 w-3.5" />
                           </button>
                         )}
                       </div>
@@ -789,256 +630,57 @@ export function RoutinesTab({ subTab, onChangeSubTab }: RoutinesTabProps) {
               );
             })}
           </div>
+
+          <button
+            type="button"
+            onClick={handleAddRoutine}
+            data-testid="split-add-routine-btn"
+            className="flex h-10 w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-slate-700 bg-slate-950/60 text-xs font-bold text-slate-300 hover:border-emerald-500/50 hover:text-emerald-300 active:scale-[0.99] transition"
+          >
+            <Plus className="h-4 w-4" />
+            추가
+          </button>
         </section>
-      </div>
-    );
-  }
 
-  // =========================================================================
-  // SUB-TAB 4: [기구·무게 설정] — 종목별 저항방식 · kg/lb · 편측 · 브랜드 태그
-  // =========================================================================
-  if (subTab === 'equipment') {
-    return (
-      <div className="space-y-4 pb-6">
-        <div>
-          <h1 className="flex items-center gap-1.5 text-lg font-bold text-slate-50">
-            <Wrench className="h-5 w-5 text-emerald-400" />
-            기구 · 무게 세부 설정
-          </h1>
-          <p className="text-xs text-slate-400">
-            종목별로 1회만 설정해 두면 운동 화면에 자동 연동됩니다 (타 센터 기구 토글은 운동 카드에 제공)
-          </p>
-        </div>
-
-        {/* Routine Day Selector */}
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
-          {routines.map((day) => {
-            const isSelected = day.id === activeRoutine.id;
-            return (
-              <button
-                key={day.id}
-                type="button"
-                onClick={() => setSelectedDayId(day.id)}
-                className={`shrink-0 rounded-xl border px-3 py-2 text-xs font-bold transition ${
-                  isSelected
-                    ? 'border-emerald-500 bg-emerald-500 text-slate-950'
-                    : 'border-slate-800 bg-slate-900 text-slate-300'
-                }`}
-              >
-                {day.name} ({day.exercises.length})
-              </button>
-            );
-          })}
-        </div>
-
-        {/* Exercise Equipment Cards */}
-        <div className="space-y-3">
-          {activeRoutine.exercises.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-slate-800 bg-slate-900/40 p-6 text-center text-xs text-slate-500">
-              이 루틴에 등록된 종목이 없습니다. [루틴 구성]에서 종목을 추가해 주세요.
-            </div>
-          ) : (
-            activeRoutine.exercises.map((ex, idx) => {
-              const resType = ex.resistanceType ?? inferDefaultResistanceType(ex.name);
-              const unit = ex.weightUnit ?? 'kg';
-              const isUni = Boolean(ex.isUnilateral);
-              const uniMode = ex.unilateralMode ?? 'per_side';
-              const brand = ex.machineBrand ?? '';
-
-              return (
-                <section
-                  key={ex.id}
-                  data-testid={`equipment-card-${ex.id}`}
-                  className={`rounded-3xl border p-3.5 space-y-3 transition ${RESISTANCE_TYPE_META[resType].cardClass}`}
+        {/* Delete Routine Confirmation Modal */}
+        {pendingDeleteRoutine && (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="delete-routine-dialog-title"
+            data-testid="delete-routine-confirm-modal"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 px-4"
+          >
+            <div className="w-full max-w-xs rounded-2xl border border-zinc-800 bg-slate-950 p-4 shadow-2xl space-y-3">
+              <h2 id="delete-routine-dialog-title" className="text-sm font-bold text-slate-50">
+                삭제하시겠습니까?
+              </h2>
+              <p className="text-xs text-slate-400 leading-relaxed">
+                &ldquo;{pendingDeleteRoutine.name}&rdquo; 루틴을 삭제합니다. (기존 운동 기록은 유지됩니다)
+              </p>
+              <div className="flex gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setPendingDeleteRoutine(null)}
+                  className="flex-1 h-10 rounded-xl bg-slate-800 text-xs font-semibold text-slate-300"
                 >
-                  {/* Title + Live Preview Pill */}
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-1.5 mb-1">
-                        <span className="text-[11px] font-bold text-slate-500 tabular-nums">
-                          #{idx + 1}
-                        </span>
-                        <span
-                          className={`rounded-md border px-1.5 py-0.5 text-[10px] font-bold ${RESISTANCE_TYPE_META[resType].badgeClass}`}
-                        >
-                          {RESISTANCE_TYPE_META[resType].shortLabel}
-                        </span>
-                        {brand && (
-                          <span className="inline-flex items-center gap-0.5 rounded-md border border-emerald-500/35 bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-bold text-emerald-300">
-                            <Tag className="h-2.5 w-2.5" />
-                            {brand}
-                          </span>
-                        )}
-                      </div>
-                      <h2 className="text-sm font-bold text-slate-50 leading-snug">{ex.name}</h2>
-                    </div>
-
-                    <span className="shrink-0 rounded-xl border border-slate-700 bg-slate-950 px-2.5 py-1 text-[11px] font-extrabold tabular-nums text-emerald-300">
-                      {formatWeightValue(unit === 'lb' ? 90 : 40, unit, isUni, uniMode)}
-                    </span>
-                  </div>
-
-                  {/* 1. 저항 방식 */}
-                  <div>
-                    <div className="text-[10px] font-bold text-slate-400 mb-1.5">저항 방식</div>
-                    <div className="grid grid-cols-2 gap-1.5">
-                      {RESISTANCE_TYPES.map((type) => {
-                        const active = resType === type;
-                        return (
-                          <button
-                            key={type}
-                            type="button"
-                            onClick={() =>
-                              updateExerciseEquipmentSpec(activeRoutine.id, ex.id, {
-                                resistanceType: type,
-                              })
-                            }
-                            className={`h-8 rounded-xl border px-2 text-[11px] font-bold transition active:scale-95 ${
-                              active
-                                ? 'border-emerald-500 bg-emerald-500/20 text-emerald-200'
-                                : 'border-slate-800 bg-slate-950 text-slate-400 hover:text-slate-200'
-                            }`}
-                          >
-                            {RESISTANCE_TYPE_META[type].label}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  {/* 2. 중량 단위 (kg / lb) + 편측 표기 토글 */}
-                  <div className="grid grid-cols-2 gap-2">
-                    <div className="rounded-2xl border border-slate-800 bg-slate-950 p-2">
-                      <div className="text-[10px] font-bold text-slate-400 mb-1.5">중량 단위</div>
-                      <div className="grid grid-cols-2 gap-1">
-                        {(['kg', 'lb'] as WeightUnit[]).map((u) => (
-                          <button
-                            key={u}
-                            type="button"
-                            onClick={() =>
-                              updateExerciseEquipmentSpec(activeRoutine.id, ex.id, {
-                                weightUnit: u,
-                              })
-                            }
-                            className={`h-8 rounded-lg text-xs font-extrabold transition ${
-                              unit === u
-                                ? 'bg-emerald-500 text-slate-950'
-                                : 'bg-slate-900 text-slate-400'
-                            }`}
-                          >
-                            {u === 'kg' ? 'kg' : 'lb (파운드)'}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-
-                    <div className="rounded-2xl border border-slate-800 bg-slate-950 p-2 flex flex-col justify-between">
-                      <div className="text-[10px] font-bold text-slate-400">
-                        원암·원레그 편측 표기
-                      </div>
-                      <button
-                        type="button"
-                        role="switch"
-                        aria-checked={isUni}
-                        onClick={() =>
-                          updateExerciseEquipmentSpec(activeRoutine.id, ex.id, {
-                            isUnilateral: !isUni,
-                          })
-                        }
-                        className={`mt-1.5 flex h-8 w-full items-center justify-between rounded-lg border px-2.5 text-[11px] font-bold transition ${
-                          isUni
-                            ? 'border-sky-400/50 bg-sky-500/20 text-sky-200'
-                            : 'border-slate-800 bg-slate-900 text-slate-400'
-                        }`}
-                      >
-                        <span>{isUni ? '편측 표기 ON' : '양측 기본'}</span>
-                        <span
-                          className={`inline-flex h-4 w-7 items-center rounded-full p-0.5 ${
-                            isUni ? 'bg-sky-400 justify-end' : 'bg-slate-700 justify-start'
-                          }`}
-                        >
-                          <span className="h-3 w-3 rounded-full bg-slate-950" />
-                        </span>
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Unilateral Mode Selector when ON */}
-                  {isUni && (
-                    <div className="grid grid-cols-3 gap-1.5">
-                      {(['one_arm', 'one_leg', 'per_side'] as UnilateralMode[]).map((m) => (
-                        <button
-                          key={m}
-                          type="button"
-                          onClick={() =>
-                            updateExerciseEquipmentSpec(activeRoutine.id, ex.id, {
-                              unilateralMode: m,
-                            })
-                          }
-                          className={`rounded-xl border py-1.5 text-center text-[10px] font-bold transition ${
-                            uniMode === m
-                              ? 'border-sky-400 bg-sky-500/15 text-sky-200'
-                              : 'border-slate-800 bg-slate-950 text-slate-400'
-                          }`}
-                        >
-                          <div>{UNILATERAL_MODE_META[m].shortPrefix}</div>
-                          <div className="text-[9px] opacity-75">
-                            {UNILATERAL_MODE_META[m].example}
-                          </div>
-                        </button>
-                      ))}
-                    </div>
-                  )}
-
-                  {/* 3. 머신 브랜드/메모 태그 */}
-                  <div>
-                    <label
-                      htmlFor={`brand-${ex.id}`}
-                      className="block text-[10px] font-bold text-slate-400 mb-1"
-                    >
-                      머신 브랜드 / 메모 태그 (예: 뉴텍, 인사이트, 해머스트랭스)
-                    </label>
-                    <input
-                      id={`brand-${ex.id}`}
-                      type="text"
-                      value={brand}
-                      onChange={(e) =>
-                        updateExerciseEquipmentSpec(activeRoutine.id, ex.id, {
-                          machineBrand: e.target.value,
-                        })
-                      }
-                      placeholder="브랜드 또는 기구 특징 입력"
-                      className="h-9 w-full rounded-xl border border-slate-800 bg-slate-950 px-3 text-xs font-semibold text-slate-100 focus:border-emerald-500 focus:outline-none"
-                    />
-                    <div className="mt-1.5 flex flex-wrap gap-1">
-                      {POPULAR_MACHINE_BRANDS.map((chip) => {
-                        const selected = brand === chip;
-                        return (
-                          <button
-                            key={chip}
-                            type="button"
-                            onClick={() =>
-                              updateExerciseEquipmentSpec(activeRoutine.id, ex.id, {
-                                machineBrand: selected ? '' : chip,
-                              })
-                            }
-                            className={`rounded-lg border px-2 py-0.5 text-[10px] font-semibold transition ${
-                              selected
-                                ? 'border-emerald-500 bg-emerald-500/20 text-emerald-300'
-                                : 'border-slate-800 bg-slate-950 text-slate-400 hover:text-slate-200'
-                            }`}
-                          >
-                            {chip}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                </section>
-              );
-            })
-          )}
-        </div>
+                  취소
+                </button>
+                <button
+                  type="button"
+                  data-testid="confirm-delete-routine-btn"
+                  onClick={() => {
+                    deleteRoutineDay(pendingDeleteRoutine.id);
+                    setPendingDeleteRoutine(null);
+                  }}
+                  className="flex-1 h-10 rounded-xl bg-red-500 text-xs font-bold text-white"
+                >
+                  삭제
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     );
   }
@@ -1046,6 +688,11 @@ export function RoutinesTab({ subTab, onChangeSubTab }: RoutinesTabProps) {
   // =========================================================================
   // SUB-TAB 1: [루틴 구성] (Default)
   // =========================================================================
+  const isLowerDefault =
+    activeRoutine.id.toLowerCase().includes('lower') ||
+    activeRoutine.id.toLowerCase().includes('legs') ||
+    activeRoutine.name.includes('하체');
+
   return (
     <div className="space-y-4 pb-6">
       {/* Header */}
@@ -1053,7 +700,7 @@ export function RoutinesTab({ subTab, onChangeSubTab }: RoutinesTabProps) {
         <div>
           <h1 className="text-lg font-bold text-zinc-50">루틴 구성</h1>
           <p className="text-xs text-zinc-400">
-            루틴명 인라인 수정 · 종목 순서/목표/휴식 편집
+            종목 카드 덱을 조립하고 루틴별 목표 수치를 개별 조정하세요
           </p>
         </div>
         <div className="flex items-center gap-1.5 shrink-0">
@@ -1063,7 +710,7 @@ export function RoutinesTab({ subTab, onChangeSubTab }: RoutinesTabProps) {
             className="flex h-9 items-center gap-1 rounded-xl bg-emerald-500 px-3 text-xs font-bold text-slate-950 active:scale-95 transition"
           >
             <BookMarked className="h-3.5 w-3.5" />
-            12종 프로그램
+            프로그램
           </button>
           <button
             type="button"
@@ -1079,7 +726,7 @@ export function RoutinesTab({ subTab, onChangeSubTab }: RoutinesTabProps) {
       {confirmReset && (
         <div className="rounded-2xl border border-amber-500/35 bg-zinc-900 p-3">
           <p className="text-xs text-zinc-200">
-            맞춤 3세트 압축 상·하체 기본 프리셋으로 초기화할까요? (기존 운동 기록은 유지됩니다)
+            맞춤 3세트 압축 상·하체 기본 프리셋으로 초기화할까요? (기존 운동 기록과 종목 카드 덱은 유지됩니다)
           </p>
           <div className="mt-2.5 flex gap-2">
             <button
@@ -1103,7 +750,7 @@ export function RoutinesTab({ subTab, onChangeSubTab }: RoutinesTabProps) {
         </div>
       )}
 
-      {/* Active Program & Quick Sub-tab Bar */}
+      {/* Active Program & Quick Sub-tab Link to Card Deck */}
       {activePreset && (
         <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-3">
           <div className="flex items-center justify-between gap-2">
@@ -1121,8 +768,8 @@ export function RoutinesTab({ subTab, onChangeSubTab }: RoutinesTabProps) {
               onClick={() => onChangeSubTab('equipment')}
               className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-[11px] font-semibold text-slate-200"
             >
-              <Sliders className="h-3 w-3 text-emerald-400" />
-              기구 설정
+              <Layers className="h-3 w-3 text-emerald-400" />
+              종목별 설정
             </button>
           </div>
           {activePreset.warningBadge && (
@@ -1134,20 +781,27 @@ export function RoutinesTab({ subTab, onChangeSubTab }: RoutinesTabProps) {
         </div>
       )}
 
-      {/* Routine Day Tabs with Inline Pencil Edit & NEXT Badge */}
-      <div className="space-y-2">
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
-          {routines.map((day) => {
-            const isSelected = day.id === activeRoutine.id;
-            const isNext = nextCyclicId === day.id;
-            const isEditing = editingDayId === day.id;
+      {/* Simplified Routine List with SlidersHorizontal Action Menu & Single '+ 추가' Line Button */}
+      <section aria-label="루틴 목록" className="space-y-1.5">
+        {routines.map((day) => {
+          const isSelected = day.id === activeRoutine.id;
+          const isNext = nextCyclicId === day.id;
+          const isEditing = editingDayId === day.id;
+          const isActionOpen = actionMenuDayId === day.id;
+          const totalSets = day.exercises.reduce((a, e) => a + e.targetSets, 0);
 
-            if (isEditing) {
-              return (
-                <div
-                  key={day.id}
-                  className="flex shrink-0 items-center gap-1 rounded-xl border border-emerald-500 bg-slate-900 px-2 py-1"
-                >
+          return (
+            <div
+              key={day.id}
+              data-testid={`routine-list-item-${day.id}`}
+              className={`flex items-center justify-between gap-2 rounded-2xl border px-3 py-2.5 transition ${
+                isSelected
+                  ? 'border-emerald-500 bg-emerald-500/15'
+                  : 'border-zinc-800/90 bg-zinc-900/70'
+              }`}
+            >
+              {isEditing ? (
+                <div className="flex items-center gap-1.5 flex-1">
                   <input
                     type="text"
                     autoFocus
@@ -1158,111 +812,119 @@ export function RoutinesTab({ subTab, onChangeSubTab }: RoutinesTabProps) {
                       if (e.key === 'Escape') setEditingDayId(null);
                     }}
                     aria-label="루틴 이름 수정 입력"
-                    className="w-28 bg-transparent text-xs font-bold text-slate-50 focus:outline-none"
+                    data-testid={`routine-rename-input-${day.id}`}
+                    className="h-8 flex-1 rounded-lg border border-emerald-500 bg-slate-950 px-2.5 text-xs font-bold text-slate-50 focus:outline-none"
                   />
                   <button
                     type="button"
                     onClick={commitInlineRename}
                     aria-label="루틴 이름 저장"
-                    className="flex h-6 w-6 items-center justify-center rounded-md bg-emerald-500 text-slate-950"
+                    className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-500 text-slate-950"
                   >
-                    <Check className="h-3.5 w-3.5" />
+                    <Check className="h-4 w-4" />
                   </button>
                   <button
                     type="button"
                     onClick={() => setEditingDayId(null)}
                     aria-label="루틴 이름 수정 취소"
-                    className="flex h-6 w-6 items-center justify-center rounded-md bg-slate-800 text-slate-300"
+                    className="flex h-8 w-8 items-center justify-center rounded-lg bg-zinc-800 text-zinc-300"
                   >
-                    <X className="h-3.5 w-3.5" />
+                    <X className="h-4 w-4" />
                   </button>
                 </div>
-              );
-            }
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedDayId(day.id)}
+                    className="flex flex-1 min-w-0 items-center justify-between gap-2 text-left"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span
+                          className={`truncate text-sm font-bold ${
+                            isSelected ? 'text-emerald-300' : 'text-zinc-100'
+                          }`}
+                        >
+                          {day.name}
+                        </span>
+                        {isNext && (
+                          <span className="rounded bg-emerald-500 px-1.5 py-0.5 text-[9px] font-extrabold leading-none text-slate-950">
+                            NEXT
+                          </span>
+                        )}
+                      </div>
+                      <div className="mt-0.5 text-[10.5px] text-zinc-400 tabular-nums">
+                        {day.exercises.length}종목 · 총 {totalSets}세트
+                      </div>
+                    </div>
+                  </button>
 
-            return (
-              <div
-                key={day.id}
-                className={`flex shrink-0 items-center gap-1 rounded-xl border px-2.5 py-2 transition ${
-                  isSelected
-                    ? 'border-emerald-500 bg-emerald-500 text-zinc-950'
-                    : 'border-zinc-800 bg-zinc-900 text-zinc-300'
-                }`}
-              >
-                <button
-                  type="button"
-                  onClick={() => setSelectedDayId(day.id)}
-                  className="flex items-center gap-1.5 text-xs font-bold"
-                >
-                  <span>{day.name}</span>
-                  {isNext && (
-                    <span
-                      className={`rounded px-1 py-0.5 text-[9px] font-extrabold leading-none ${
-                        isSelected
-                          ? 'bg-zinc-950 text-emerald-400'
-                          : 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
-                      }`}
-                    >
-                      NEXT
-                    </span>
-                  )}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => beginInlineRename(day.id, day.name)}
-                  aria-label={`${day.name} 이름 수정`}
-                  className={`ml-0.5 flex h-5 w-5 items-center justify-center rounded-md transition ${
-                    isSelected
-                      ? 'text-zinc-900 hover:bg-zinc-950/15'
-                      : 'text-zinc-500 hover:text-zinc-200'
-                  }`}
-                >
-                  <Pencil className="h-3 w-3" />
-                </button>
-              </div>
-            );
-          })}
-
-          <button
-            type="button"
-            onClick={() => addRoutineDay(`루틴 ${routines.length + 1}`)}
-            aria-label="새 루틴 데이 추가"
-            className="flex h-9 shrink-0 items-center gap-1 rounded-xl border border-dashed border-zinc-700 bg-zinc-950 px-2.5 text-xs font-semibold text-zinc-400 hover:text-zinc-200"
-          >
-            <Plus className="h-3.5 w-3.5" />
-            추가
-          </button>
-        </div>
-
-        {/* Selected Routine Day Header */}
-        <div className="flex items-center justify-between rounded-xl border border-zinc-800/80 bg-zinc-900/40 px-3 py-2">
-          <div className="min-w-0">
-            <div className="flex items-center gap-1.5">
-              <span className="truncate text-sm font-bold text-zinc-100">{activeRoutine.name}</span>
-              <button
-                type="button"
-                onClick={() => beginInlineRename(activeRoutine.id, activeRoutine.name)}
-                aria-label="선택된 루틴 이름 편집"
-                className="inline-flex items-center gap-0.5 rounded-md bg-zinc-800 px-1.5 py-0.5 text-[10px] font-semibold text-zinc-300"
-              >
-                <Pencil className="h-2.5 w-2.5" />
-                이름 수정
-              </button>
+                  {/* Right Action Area: SlidersHorizontal -> [연필(수정) · 삭제(빨간색) · 닫기] */}
+                  <div className="flex items-center gap-1 shrink-0">
+                    {isActionOpen ? (
+                      <>
+                        <button
+                          type="button"
+                          data-testid={`routine-action-edit-${day.id}`}
+                          onClick={() => beginInlineRename(day.id, day.name)}
+                          aria-label={`${day.name} 수정`}
+                          className="flex h-8 w-8 items-center justify-center rounded-lg border border-zinc-700 bg-zinc-800 text-zinc-100 active:scale-95"
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={routines.length <= 1}
+                          data-testid={`routine-action-delete-${day.id}`}
+                          onClick={() => {
+                            setActionMenuDayId(null);
+                            setPendingDeleteRoutine(day);
+                          }}
+                          aria-label={`${day.name} 삭제`}
+                          className="flex h-8 w-8 items-center justify-center rounded-lg border border-red-500/50 bg-red-500/15 text-red-400 disabled:opacity-35 active:scale-95"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          data-testid={`routine-action-close-${day.id}`}
+                          onClick={() => setActionMenuDayId(null)}
+                          aria-label="닫기"
+                          className="flex h-8 w-8 items-center justify-center rounded-lg border border-zinc-800 bg-zinc-950 text-zinc-400 active:scale-95"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      </>
+                    ) : (
+                      <button
+                        type="button"
+                        data-testid={`routine-action-trigger-${day.id}`}
+                        onClick={() => setActionMenuDayId(day.id)}
+                        aria-label={`${day.name} 조절`}
+                        className="flex h-8 w-8 items-center justify-center rounded-lg border border-zinc-800 bg-zinc-950/80 text-zinc-400 hover:text-emerald-300 active:scale-95 transition"
+                      >
+                        <SlidersHorizontal className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </div>
+                </>
+              )}
             </div>
-            <p className="text-[11px] text-zinc-400">{activeRoutine.subtitle}</p>
-          </div>
-          {routines.length > 1 && (
-            <button
-              type="button"
-              onClick={() => deleteRoutineDay(activeRoutine.id)}
-              aria-label="루틴 탭 삭제"
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-zinc-500 hover:bg-rose-500/10 hover:text-rose-400"
-            >
-              <Trash2 className="h-3.5 w-3.5" />
-            </button>
-          )}
-        </div>
-      </div>
+          );
+        })}
+
+        {/* Single Clean '+ 추가' Line Button at Bottom of Routine List */}
+        <button
+          type="button"
+          data-testid="add-routine-line-btn"
+          onClick={handleAddRoutine}
+          className="flex h-10 w-full items-center justify-center gap-1.5 rounded-2xl border border-dashed border-zinc-700/90 bg-zinc-950/50 text-xs font-bold text-zinc-300 hover:border-emerald-500/50 hover:text-emerald-300 active:scale-[0.99] transition"
+        >
+          <Plus className="h-4 w-4" />
+          추가
+        </button>
+      </section>
 
       {/* Planned Session Fractional Volume Preview */}
       <div className="rounded-2xl border border-zinc-800/80 bg-zinc-900/50 p-3">
@@ -1278,7 +940,9 @@ export function RoutinesTab({ subTab, onChangeSubTab }: RoutinesTabProps) {
         </div>
         <div className="flex flex-wrap gap-1.5">
           {plannedFractional.length === 0 ? (
-            <span className="text-[11px] text-zinc-500">아래에서 종목을 추가해 주세요.</span>
+            <span className="text-[11px] text-zinc-500">
+              아래에서 종목 카드 덱을 열어 종목을 조립해 주세요.
+            </span>
           ) : (
             plannedFractional.map((item) => (
               <span
@@ -1296,7 +960,7 @@ export function RoutinesTab({ subTab, onChangeSubTab }: RoutinesTabProps) {
         </div>
       </div>
 
-      {/* Exercises List */}
+      {/* Assembled Exercises List */}
       <div className="space-y-2.5">
         {activeRoutine.exercises.map((ex, idx) => {
           const rule = EXERCISE_CATEGORY_RULES[ex.category];
@@ -1368,99 +1032,46 @@ export function RoutinesTab({ subTab, onChangeSubTab }: RoutinesTabProps) {
                 </div>
               </div>
 
-              {/* 4-Column Inline Preset Row: [기준 중량] · [목표 세트] · [목표 횟수] · [휴식(초)] */}
+              {/* 4-Column Read-Only Target Spec Summary (Override via '수정' modal) */}
               <div className="mt-2.5 grid grid-cols-4 gap-1.5">
-                <div className="rounded-xl border border-zinc-800/90 bg-zinc-950/75 px-1.5 py-1.5">
-                  <label
-                    htmlFor={`inline-basew-${ex.id}`}
-                    className="block text-center text-[9.5px] font-semibold text-zinc-400 whitespace-nowrap"
-                  >
+                <div className="rounded-xl border border-zinc-800/90 bg-zinc-950/75 px-1.5 py-1.5 text-center">
+                  <div className="text-[9.5px] font-semibold text-zinc-400 whitespace-nowrap">
                     {isBodyweight ? `추가(+${unit})` : `기준(${unit})`}
-                  </label>
-                  <InlineDraftInput
-                    id={`inline-basew-${ex.id}`}
-                    dataTestId={`base-weight-input-${ex.id}`}
-                    inputMode="decimal"
-                    sanitize={sanitizeDecimalInput}
-                    value={String(baseWeight)}
-                    defaultOnEmpty="0"
-                    placeholder="0"
-                    onCommit={(val) => {
-                      const v = parseFloat(val);
-                      updateExerciseInRoutine(activeRoutine.id, ex.id, {
-                        baseWeight: Number.isNaN(v) ? 0 : Math.max(0, v),
-                      });
-                    }}
-                    ariaLabel={`${ex.name} ${isBodyweight ? '추가 중량' : '기준 중량'} (${unit})`}
-                    className="mt-0.5 w-full bg-transparent text-center text-xs font-extrabold tabular-nums text-emerald-300 focus:outline-none"
-                  />
+                  </div>
+                  <div className="mt-0.5 text-xs font-extrabold tabular-nums text-emerald-300">
+                    {isBodyweight && baseWeight === 0
+                      ? '맨몸'
+                      : formatWeightValue(
+                          baseWeight,
+                          unit,
+                          ex.isUnilateral,
+                          ex.unilateralMode ?? 'per_side'
+                        )}
+                  </div>
                 </div>
-                <div className="rounded-xl border border-zinc-800/90 bg-zinc-950/75 px-1.5 py-1.5">
-                  <label
-                    htmlFor={`inline-sets-${ex.id}`}
-                    className="block text-center text-[9.5px] font-semibold text-zinc-400 whitespace-nowrap"
-                  >
+                <div className="rounded-xl border border-zinc-800/90 bg-zinc-950/75 px-1.5 py-1.5 text-center">
+                  <div className="text-[9.5px] font-semibold text-zinc-400 whitespace-nowrap">
                     목표 세트
-                  </label>
-                  <InlineDraftInput
-                    id={`inline-sets-${ex.id}`}
-                    inputMode="numeric"
-                    sanitize={sanitizeIntegerInput}
-                    value={String(ex.targetSets)}
-                    defaultOnEmpty="3"
-                    onCommit={(val) => {
-                      const v = parseInt(val, 10);
-                      updateExerciseInRoutine(activeRoutine.id, ex.id, {
-                        targetSets: Number.isNaN(v) ? 3 : Math.max(1, Math.min(12, v)),
-                      });
-                    }}
-                    ariaLabel={`${ex.name} 목표 세트`}
-                    className="mt-0.5 w-full bg-transparent text-center text-xs font-bold tabular-nums text-zinc-100 focus:outline-none"
-                  />
+                  </div>
+                  <div className="mt-0.5 text-xs font-bold tabular-nums text-zinc-100">
+                    {ex.targetSets}세트
+                  </div>
                 </div>
-                <div className="rounded-xl border border-zinc-800/90 bg-zinc-950/75 px-1.5 py-1.5">
-                  <label
-                    htmlFor={`inline-reps-${ex.id}`}
-                    className="block text-center text-[9.5px] font-semibold text-zinc-400 whitespace-nowrap"
-                  >
+                <div className="rounded-xl border border-zinc-800/90 bg-zinc-950/75 px-1.5 py-1.5 text-center">
+                  <div className="text-[9.5px] font-semibold text-zinc-400 whitespace-nowrap">
                     목표 횟수
-                  </label>
-                  <InlineDraftInput
-                    id={`inline-reps-${ex.id}`}
-                    inputMode="numeric"
-                    value={ex.targetRepRange}
-                    defaultOnEmpty="10"
-                    onCommit={(val) => {
-                      updateExerciseInRoutine(activeRoutine.id, ex.id, {
-                        targetRepRange: val || '10',
-                      });
-                    }}
-                    ariaLabel={`${ex.name} 목표 횟수`}
-                    className="mt-0.5 w-full bg-transparent text-center text-xs font-bold tabular-nums text-zinc-100 focus:outline-none"
-                  />
+                  </div>
+                  <div className="mt-0.5 text-xs font-bold tabular-nums text-zinc-100">
+                    {ex.targetRepRange}회
+                  </div>
                 </div>
-                <div className="rounded-xl border border-zinc-800/90 bg-zinc-950/75 px-1.5 py-1.5">
-                  <label
-                    htmlFor={`inline-rest-${ex.id}`}
-                    className="block text-center text-[9.5px] font-semibold text-zinc-400 whitespace-nowrap"
-                  >
+                <div className="rounded-xl border border-zinc-800/90 bg-zinc-950/75 px-1.5 py-1.5 text-center">
+                  <div className="text-[9.5px] font-semibold text-zinc-400 whitespace-nowrap">
                     휴식(초)
-                  </label>
-                  <InlineDraftInput
-                    id={`inline-rest-${ex.id}`}
-                    inputMode="numeric"
-                    sanitize={sanitizeIntegerInput}
-                    value={String(ex.restSeconds)}
-                    defaultOnEmpty="90"
-                    onCommit={(val) => {
-                      const v = parseInt(val, 10);
-                      updateExerciseInRoutine(activeRoutine.id, ex.id, {
-                        restSeconds: Number.isNaN(v) ? 90 : Math.max(30, Math.min(360, v)),
-                      });
-                    }}
-                    ariaLabel={`${ex.name} 휴식 초`}
-                    className="mt-0.5 w-full bg-transparent text-center text-xs font-bold tabular-nums text-zinc-100 focus:outline-none"
-                  />
+                  </div>
+                  <div className="mt-0.5 text-xs font-bold tabular-nums text-zinc-100">
+                    {ex.restSeconds}초
+                  </div>
                 </div>
               </div>
 
@@ -1489,7 +1100,11 @@ export function RoutinesTab({ subTab, onChangeSubTab }: RoutinesTabProps) {
                 <div className="flex items-center gap-1.5">
                   <button
                     type="button"
-                    onClick={() => openEditModal(ex)}
+                    data-testid={`routine-exercise-edit-${ex.id}`}
+                    onClick={() => {
+                      setEditingRoutineExercise(ex);
+                      setFormModalMode('override_routine');
+                    }}
                     className="flex h-9 items-center gap-1 rounded-lg bg-zinc-800 px-3 text-xs font-semibold text-zinc-200 active:bg-zinc-700"
                   >
                     <Edit3 className="h-3.5 w-3.5" />
@@ -1510,327 +1125,87 @@ export function RoutinesTab({ subTab, onChangeSubTab }: RoutinesTabProps) {
         })}
       </div>
 
-      {/* Add Exercise CTA */}
+      {/* Add Exercise from Card Deck CTA */}
       <button
         type="button"
-        onClick={openAddModal}
+        data-testid="open-deck-picker-btn"
+        onClick={() => setDeckPickerOpen(true)}
         className="flex h-12 w-full items-center justify-center gap-1.5 rounded-2xl bg-emerald-500 text-sm font-bold text-zinc-950 active:scale-[0.99] transition"
       >
         <Plus className="h-5 w-5" />
-        {activeRoutine.name}에 종목 추가
+        {activeRoutine.name}에 종목 카드 조립
       </button>
 
-      {/* Bottom Sheet Modal for Add/Edit Exercise */}
-      {modalOpen && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/80">
-          <div className="w-full max-w-md max-h-[88vh] overflow-y-auto rounded-t-3xl border-t border-zinc-800 bg-slate-950 p-4 safe-bottom">
-            <div className="flex items-center justify-between mb-3">
-              <h2 className="text-base font-bold text-zinc-50">
-                {editingExerciseId ? '종목 수정' : '새 종목 추가'}
-              </h2>
+      {/* Card Deck Assembly Modal */}
+      <ExerciseDeckPickerModal
+        open={deckPickerOpen}
+        routineName={activeRoutine.name}
+        exerciseDeck={exerciseDeck}
+        userBodyWeightKg={userBodyWeightKg}
+        onClose={() => setDeckPickerOpen(false)}
+        onSelectCard={(card) => {
+          assembleCardIntoRoutine(activeRoutine.id, card.id);
+          setDeckPickerOpen(false);
+        }}
+        onCreateNewCard={() => {
+          setDeckPickerOpen(false);
+          setEditingRoutineExercise(null);
+          setFormModalMode('create_and_assemble');
+        }}
+      />
+
+      {/* Shared Exercise Form Modal (Create New Card & Assemble OR Routine Override) */}
+      <ExerciseCardFormModal
+        open={formModalMode !== null}
+        mode={formModalMode ?? 'create_and_assemble'}
+        initialValue={formModalMode === 'override_routine' ? editingRoutineExercise : null}
+        defaultPrimaryMuscle={isLowerDefault ? 'quads' : 'chest'}
+        userBodyWeightKg={userBodyWeightKg}
+        routineName={activeRoutine.name}
+        onClose={() => {
+          setFormModalMode(null);
+          setEditingRoutineExercise(null);
+        }}
+        onSubmit={handleFormModalSubmit}
+      />
+
+      {/* Delete Routine Confirmation Modal */}
+      {pendingDeleteRoutine && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="delete-routine-dialog-title"
+          data-testid="delete-routine-confirm-modal"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 px-4"
+        >
+          <div className="w-full max-w-xs rounded-2xl border border-zinc-800 bg-slate-950 p-4 shadow-2xl space-y-3">
+            <h2 id="delete-routine-dialog-title" className="text-sm font-bold text-slate-50">
+              삭제하시겠습니까?
+            </h2>
+            <p className="text-xs text-slate-400 leading-relaxed">
+              &ldquo;{pendingDeleteRoutine.name}&rdquo; 루틴을 삭제합니다. (기존 운동 기록은 유지됩니다)
+            </p>
+            <div className="flex gap-2 pt-1">
               <button
                 type="button"
-                onClick={() => setModalOpen(false)}
-                aria-label="닫기"
-                className="flex h-9 w-9 items-center justify-center rounded-xl bg-zinc-900 text-zinc-400"
+                data-testid="cancel-delete-routine-btn"
+                onClick={() => setPendingDeleteRoutine(null)}
+                className="flex-1 h-10 rounded-xl bg-slate-800 text-xs font-semibold text-slate-300"
               >
-                <X className="h-5 w-5" />
+                취소
+              </button>
+              <button
+                type="button"
+                data-testid="confirm-delete-routine-btn"
+                onClick={() => {
+                  deleteRoutineDay(pendingDeleteRoutine.id);
+                  setPendingDeleteRoutine(null);
+                }}
+                className="flex-1 h-10 rounded-xl bg-red-500 text-xs font-bold text-white"
+              >
+                삭제
               </button>
             </div>
-
-            <form onSubmit={handleSave} className="space-y-3.5">
-              <div>
-                <label className="block text-xs font-semibold text-zinc-400 mb-1">종목명</label>
-                <input
-                  type="text"
-                  required
-                  value={form.name}
-                  onChange={(e) => {
-                    const nextName = e.target.value;
-                    setForm((p) => ({
-                      ...p,
-                      name: nextName,
-                      resistanceType:
-                        !editingExerciseId && !resistanceTypeTouched
-                          ? inferDefaultResistanceType(nextName)
-                          : p.resistanceType,
-                    }));
-                  }}
-                  placeholder="예: 턱걸이, 딥스, 케이블 페이스풀"
-                  className="h-11 w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 text-sm text-zinc-100 focus:border-emerald-500 focus:outline-none"
-                />
-              </div>
-
-              {/* Equipment Specs inside Edit Modal */}
-              <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-3 space-y-2.5">
-                <div className="text-[11px] font-bold text-emerald-400">기구 · 무게 스펙</div>
-                <div className="grid grid-cols-2 gap-1.5">
-                  {RESISTANCE_TYPES.map((type) => (
-                    <button
-                      key={type}
-                      type="button"
-                      onClick={() => {
-                        setResistanceTypeTouched(true);
-                        setForm((p) => ({ ...p, resistanceType: type }));
-                      }}
-                      className={`h-8 rounded-lg border text-[11px] font-bold transition ${
-                        form.resistanceType === type
-                          ? 'border-emerald-500 bg-emerald-500/20 text-emerald-200'
-                          : 'border-slate-800 bg-slate-950 text-slate-400'
-                      }`}
-                    >
-                      {RESISTANCE_TYPE_META[type].label}
-                    </button>
-                  ))}
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  <div className="grid grid-cols-2 gap-1 rounded-xl border border-slate-800 bg-slate-950 p-1">
-                    {(['kg', 'lb'] as WeightUnit[]).map((u) => (
-                      <button
-                        key={u}
-                        type="button"
-                        onClick={() => setForm((p) => ({ ...p, weightUnit: u }))}
-                        className={`h-7 rounded-lg text-xs font-bold ${
-                          form.weightUnit === u
-                            ? 'bg-emerald-500 text-slate-950'
-                            : 'text-slate-400'
-                        }`}
-                      >
-                        {u}
-                      </button>
-                    ))}
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setForm((p) => ({ ...p, isUnilateral: !p.isUnilateral }))}
-                    className={`h-9 rounded-xl border text-xs font-bold ${
-                      form.isUnilateral
-                        ? 'border-sky-400 bg-sky-500/20 text-sky-200'
-                        : 'border-slate-800 bg-slate-950 text-slate-400'
-                    }`}
-                  >
-                    {form.isUnilateral ? '편측 표기 ON' : '편측 표기 OFF'}
-                  </button>
-                </div>
-                <input
-                  type="text"
-                  value={form.machineBrand}
-                  onChange={(e) => setForm((p) => ({ ...p, machineBrand: e.target.value }))}
-                  placeholder="머신 브랜드 태그 (예: 뉴텍, 인사이트, 해머스트랭스)"
-                  className="h-9 w-full rounded-xl border border-slate-800 bg-slate-950 px-3 text-xs text-slate-100"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-zinc-400 mb-1">
-                  운동 유형 (RIR · 휴식 자동 적용)
-                </label>
-                <div className="grid grid-cols-3 gap-1.5">
-                  {(['axial_compound', 'compound', 'isolation'] as ExerciseCategory[]).map((cat) => {
-                    const rule = EXERCISE_CATEGORY_RULES[cat];
-                    const active = form.category === cat;
-                    return (
-                      <button
-                        key={cat}
-                        type="button"
-                        onClick={() => handleCategoryChange(cat)}
-                        className={`rounded-xl border p-2 text-center transition ${
-                          active
-                            ? 'border-emerald-500 bg-emerald-500/15 text-emerald-300'
-                            : 'border-zinc-800 bg-zinc-900 text-zinc-400'
-                        }`}
-                      >
-                        <div className="text-xs font-bold">{rule.shortLabelKo}</div>
-                        <div className="text-[10px] opacity-80">
-                          {rule.recommendedRirMin}–{rule.recommendedRirMax} RIR
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-zinc-400 mb-1">
-                  주동근 (직접 1.0 세트)
-                </label>
-                <div className="flex flex-wrap gap-1.5">
-                  {MUSCLE_GROUP_ORDER.map((m) => (
-                    <button
-                      key={m}
-                      type="button"
-                      onClick={() =>
-                        setForm((p) => ({
-                          ...p,
-                          primaryMuscle: m,
-                          secondaryMuscles: p.secondaryMuscles.filter((s) => s !== m),
-                        }))
-                      }
-                      className={`rounded-lg px-2.5 py-1.5 text-xs font-semibold transition ${
-                        form.primaryMuscle === m
-                          ? 'bg-emerald-500 text-zinc-950'
-                          : 'bg-zinc-900 border border-zinc-800 text-zinc-300'
-                      }`}
-                    >
-                      {MUSCLE_VOLUME_LANDMARKS[m].shortKo}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-zinc-400 mb-1">
-                  협력근 (간접 0.5 세트 · 다중 선택)
-                </label>
-                <div className="flex flex-wrap gap-1.5">
-                  {MUSCLE_GROUP_ORDER.filter((m) => m !== form.primaryMuscle).map((m) => {
-                    const selected = form.secondaryMuscles.includes(m);
-                    return (
-                      <button
-                        key={m}
-                        type="button"
-                        onClick={() => toggleSecondaryMuscle(m)}
-                        className={`rounded-lg px-2.5 py-1.5 text-xs font-semibold transition ${
-                          selected
-                            ? 'bg-sky-500/20 border border-sky-400 text-sky-300'
-                            : 'bg-zinc-900 border border-zinc-800 text-zinc-400'
-                        }`}
-                      >
-                        {MUSCLE_VOLUME_LANDMARKS[m].shortKo}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="grid grid-cols-4 gap-1.5">
-                <div>
-                  <label className="block text-[10px] font-semibold text-zinc-400 mb-1 whitespace-nowrap">
-                    {form.resistanceType === 'bodyweight'
-                      ? `추가 중량(+${form.weightUnit})`
-                      : `기준 중량(${form.weightUnit})`}
-                  </label>
-                  <input
-                    data-testid="modal-base-weight-input"
-                    type="text"
-                    inputMode="decimal"
-                    value={form.baseWeight}
-                    placeholder="0"
-                    onChange={(e) =>
-                      setForm((p) => ({
-                        ...p,
-                        baseWeight: sanitizeDecimalInput(e.target.value),
-                      }))
-                    }
-                    onBlur={() =>
-                      setForm((p) => ({
-                        ...p,
-                        baseWeight: p.baseWeight.trim() === '' ? '0' : p.baseWeight.trim(),
-                      }))
-                    }
-                    className="h-11 w-full rounded-xl border border-zinc-800 bg-zinc-900 px-2 text-center text-sm font-bold tabular-nums text-emerald-300"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[10px] font-semibold text-zinc-400 mb-1 whitespace-nowrap">
-                    목표 세트
-                  </label>
-                  <input
-                    data-testid="modal-target-sets-input"
-                    type="text"
-                    inputMode="numeric"
-                    value={form.targetSets}
-                    placeholder="3"
-                    onChange={(e) =>
-                      setForm((p) => ({
-                        ...p,
-                        targetSets: sanitizeIntegerInput(e.target.value),
-                      }))
-                    }
-                    onBlur={() =>
-                      setForm((p) => {
-                        const raw = p.targetSets.trim();
-                        if (raw === '') return { ...p, targetSets: '3' };
-                        const n = Math.max(1, Math.min(12, parseInt(raw, 10) || 3));
-                        return { ...p, targetSets: String(n) };
-                      })
-                    }
-                    className="h-11 w-full rounded-xl border border-zinc-800 bg-zinc-900 px-2 text-center text-sm font-bold tabular-nums text-zinc-100"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[10px] font-semibold text-zinc-400 mb-1 whitespace-nowrap">
-                    목표 횟수
-                  </label>
-                  <input
-                    data-testid="modal-target-reps-input"
-                    type="text"
-                    inputMode="numeric"
-                    value={form.targetRepRange}
-                    placeholder="10"
-                    onChange={(e) => setForm((p) => ({ ...p, targetRepRange: e.target.value }))}
-                    onBlur={() =>
-                      setForm((p) => ({
-                        ...p,
-                        targetRepRange: p.targetRepRange.trim() === '' ? '10' : p.targetRepRange,
-                      }))
-                    }
-                    className="h-11 w-full rounded-xl border border-zinc-800 bg-zinc-900 px-1.5 text-center text-sm font-bold text-zinc-100"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[10px] font-semibold text-zinc-400 mb-1 whitespace-nowrap">
-                    휴식(초)
-                  </label>
-                  <input
-                    data-testid="modal-rest-seconds-input"
-                    type="text"
-                    inputMode="numeric"
-                    value={form.restSeconds}
-                    placeholder="90"
-                    onChange={(e) =>
-                      setForm((p) => ({
-                        ...p,
-                        restSeconds: sanitizeIntegerInput(e.target.value),
-                      }))
-                    }
-                    onBlur={() =>
-                      setForm((p) => {
-                        const raw = p.restSeconds.trim();
-                        if (raw === '') return { ...p, restSeconds: '90' };
-                        const n = Math.max(30, Math.min(360, parseInt(raw, 10) || 90));
-                        return { ...p, restSeconds: String(n) };
-                      })
-                    }
-                    className="h-11 w-full rounded-xl border border-zinc-800 bg-zinc-900 px-1.5 text-center text-sm font-bold tabular-nums text-zinc-100"
-                  />
-                </div>
-              </div>
-              {form.resistanceType === 'bodyweight' && (
-                <p className="text-[11px] text-cyan-300/90">
-                  맨몸운동은 추가 중량을 0 또는 빈칸으로 두면 순수 맨몸(저장 체중{' '}
-                  {getEffectiveBodyWeightKg(userBodyWeightKg)}kg, 미입력 시 기본 75kg)으로 총 톤수와 내공이 계산됩니다.
-                </p>
-              )}
-
-              <div>
-                <label className="block text-xs font-semibold text-zinc-400 mb-1">메모 (선택)</label>
-                <input
-                  type="text"
-                  value={form.note}
-                  onChange={(e) => setForm((p) => ({ ...p, note: e.target.value }))}
-                  placeholder="예: 최대 신장 1초 정지"
-                  className="h-11 w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 text-sm text-zinc-100"
-                />
-              </div>
-
-              <button
-                type="submit"
-                className="h-12 w-full rounded-2xl bg-emerald-500 text-sm font-bold text-zinc-950 active:scale-[0.99]"
-              >
-                {editingExerciseId ? '변경 사항 저장' : '종목 추가하기'}
-              </button>
-            </form>
           </div>
         </div>
       )}

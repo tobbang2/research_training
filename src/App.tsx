@@ -78,7 +78,7 @@ export default function App() {
         {/* 1. 운동 (No sub-dock) */}
         {activeTab === 'workout' && <WorkoutTab />}
 
-        {/* 2. 루틴·장비 (Sub-dock: 루틴 구성 · 프로그램 · 분할·순환 · 기구·무게 설정) */}
+        {/* 2. 루틴·장비 (Sub-dock: 루틴 구성 · 분할·순환 · 종목별 설정 · 프로그램) */}
         {activeTab === 'routines' && (
           <RoutinesTab subTab={routinesSub} onChangeSubTab={setRoutinesSub} />
         )}

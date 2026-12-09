@@ -11,9 +11,9 @@ export interface SubTabItem<T extends string> {
 
 export const ROUTINES_SUB_TABS: SubTabItem<RoutinesSubTab>[] = [
   { id: 'builder', label: '루틴 구성' },
-  { id: 'programs', label: '프로그램' },
   { id: 'split', label: '분할·순환' },
-  { id: 'equipment', label: '기구·무게 설정' },
+  { id: 'equipment', label: '종목별 설정' },
+  { id: 'programs', label: '프로그램' },
 ];
 
 export const ANALYTICS_SUB_TABS: SubTabItem<AnalyticsSubTab>[] = [

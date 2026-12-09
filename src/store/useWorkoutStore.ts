@@ -53,8 +53,22 @@ import {
   type BoostModeConfig,
 } from '../constants/boostFatigue';
 
+export interface ExerciseCard extends ExerciseEquipmentSpec {
+  id: string;
+  name: string;
+  category: ExerciseCategory;
+  primaryMuscle: MuscleGroupId;
+  secondaryMuscles: MuscleGroupId[];
+  baseWeight: number;
+  targetSets: number;
+  targetRepRange: string;
+  restSeconds: number;
+  note?: string;
+}
+
 export interface ExerciseTemplate extends ExerciseEquipmentSpec {
   id: string;
+  cardId?: string;
   name: string;
   category: ExerciseCategory;
   primaryMuscle: MuscleGroupId;
@@ -250,9 +264,156 @@ function normalizeRoutines(routines?: RoutineDay[]): RoutineDay[] {
   }));
 }
 
-export const DEFAULT_ROUTINES: RoutineDay[] = clonePresetRoutines(
-  PROGRAM_PRESETS[0].routines
+function getExerciseDedupeKey(ex: {
+  name: string;
+  resistanceType?: ResistanceType;
+  machineBrand?: string;
+}): string {
+  const normName = ex.name.trim().toLowerCase();
+  const normRes = ex.resistanceType ?? inferDefaultResistanceType(ex.name);
+  const normBrand = (ex.machineBrand ?? '').trim().toLowerCase();
+  return `${normName}::${normRes}::${normBrand}`;
+}
+
+function normalizeExerciseCard(card: ExerciseCard): ExerciseCard {
+  return {
+    ...card,
+    name: card.name.trim(),
+    secondaryMuscles: Array.isArray(card.secondaryMuscles)
+      ? card.secondaryMuscles.filter((m) => m !== card.primaryMuscle)
+      : [],
+    baseWeight:
+      typeof card.baseWeight === 'number' && Number.isFinite(card.baseWeight)
+        ? Math.max(0, card.baseWeight)
+        : 0,
+    targetSets:
+      typeof card.targetSets === 'number' && Number.isFinite(card.targetSets)
+        ? Math.max(1, Math.min(12, Math.round(card.targetSets)))
+        : 3,
+    targetRepRange: card.targetRepRange?.trim() || '10',
+    restSeconds:
+      typeof card.restSeconds === 'number' && Number.isFinite(card.restSeconds)
+        ? Math.max(10, Math.min(600, Math.round(card.restSeconds)))
+        : 90,
+    resistanceType: card.resistanceType ?? inferDefaultResistanceType(card.name),
+    weightUnit: card.weightUnit ?? 'kg',
+    isUnilateral: Boolean(card.isUnilateral),
+    unilateralMode: card.unilateralMode ?? 'per_side',
+    machineBrand: card.machineBrand?.trim() || undefined,
+    note: card.note?.trim() || undefined,
+  };
+}
+
+function templateToCard(ex: ExerciseTemplate, idOverride?: string): ExerciseCard {
+  return normalizeExerciseCard({
+    id: idOverride ?? createId('card'),
+    name: ex.name,
+    category: ex.category,
+    primaryMuscle: ex.primaryMuscle,
+    secondaryMuscles: [...ex.secondaryMuscles],
+    baseWeight:
+      typeof ex.baseWeight === 'number' && Number.isFinite(ex.baseWeight)
+        ? Math.max(0, ex.baseWeight)
+        : 0,
+    targetSets: ex.targetSets,
+    targetRepRange: ex.targetRepRange,
+    restSeconds: ex.restSeconds,
+    resistanceType: ex.resistanceType ?? inferDefaultResistanceType(ex.name),
+    weightUnit: ex.weightUnit ?? 'kg',
+    isUnilateral: Boolean(ex.isUnilateral),
+    unilateralMode: ex.unilateralMode ?? 'per_side',
+    machineBrand: ex.machineBrand,
+    note: ex.note,
+  });
+}
+
+function migrateDeckAndLinkRoutines(
+  routines: RoutineDay[],
+  existingDeck?: ExerciseCard[]
+): { deck: ExerciseCard[]; routines: RoutineDay[] } {
+  // If user already has a migrated exerciseDeck array, normalize and preserve it as-is
+  if (Array.isArray(existingDeck)) {
+    const normalizedDeck = existingDeck.map(normalizeExerciseCard);
+    const keyToCardId = new Map<string, string>();
+    for (const c of normalizedDeck) {
+      keyToCardId.set(getExerciseDedupeKey(c), c.id);
+    }
+    const linkedRoutines = routines.map((day) => ({
+      ...day,
+      exercises: day.exercises.map((ex) =>
+        ex.cardId
+          ? ex
+          : {
+              ...ex,
+              cardId: keyToCardId.get(getExerciseDedupeKey(ex)),
+            }
+      ),
+    }));
+    return { deck: normalizedDeck, routines: linkedRoutines };
+  }
+
+  // First-time migration from legacy LocalStorage routines: deduplicate all exercises into cards
+  const deck: ExerciseCard[] = [];
+  const keyToCardId = new Map<string, string>();
+
+  const linkedRoutines = routines.map((day) => ({
+    ...day,
+    exercises: day.exercises.map((ex) => {
+      const key = getExerciseDedupeKey(ex);
+      let cardId = keyToCardId.get(key);
+      if (!cardId) {
+        const newCard = templateToCard(ex, `card_${ex.id}`);
+        cardId = newCard.id;
+        keyToCardId.set(key, cardId);
+        deck.push(newCard);
+      }
+      return {
+        ...ex,
+        cardId,
+      };
+    }),
+  }));
+
+  return { deck, routines: linkedRoutines };
+}
+
+function mergePresetExercisesIntoDeck(
+  existingDeck: ExerciseCard[],
+  presetRoutines: RoutineDay[]
+): { deck: ExerciseCard[]; routines: RoutineDay[] } {
+  const nextDeck = [...existingDeck];
+  const keyToCardId = new Map<string, string>();
+  for (const c of nextDeck) {
+    keyToCardId.set(getExerciseDedupeKey(c), c.id);
+  }
+
+  const linkedRoutines = presetRoutines.map((day) => ({
+    ...day,
+    exercises: day.exercises.map((ex) => {
+      const key = getExerciseDedupeKey(ex);
+      let cardId = keyToCardId.get(key);
+      if (!cardId) {
+        const newCard = templateToCard(ex);
+        cardId = newCard.id;
+        keyToCardId.set(key, cardId);
+        nextDeck.push(newCard);
+      }
+      return {
+        ...ex,
+        cardId,
+      };
+    }),
+  }));
+
+  return { deck: nextDeck, routines: linkedRoutines };
+}
+
+const INITIAL_MIGRATED = migrateDeckAndLinkRoutines(
+  clonePresetRoutines(PROGRAM_PRESETS[0].routines)
 );
+
+export const DEFAULT_ROUTINES: RoutineDay[] = INITIAL_MIGRATED.routines;
+export const DEFAULT_EXERCISE_DECK: ExerciseCard[] = INITIAL_MIGRATED.deck;
 
 function createInitialUserProfile(): UserLevelProfile {
   const defaultInput: OnboardingInput = {
@@ -543,6 +704,7 @@ export function getPreviousExercisePerformance(
 
 export interface WorkoutStoreState {
   routines: RoutineDay[];
+  exerciseDeck: ExerciseCard[];
   weeks: TrainingWeek[];
   currentWeekId: string;
   selectedDashboardWeekId: string;
@@ -577,9 +739,15 @@ export interface WorkoutStoreState {
   setBoostTargetMaxSets: (sets: number) => void;
   setPerformanceDeclineWeeks: (weeks: number) => void;
 
+  // Exercise Card Deck actions
+  addExerciseCard: (card: Omit<ExerciseCard, 'id'>) => ExerciseCard;
+  updateExerciseCard: (cardId: string, patch: Partial<Omit<ExerciseCard, 'id'>>) => void;
+  deleteExerciseCard: (cardId: string) => void;
+  assembleCardIntoRoutine: (routineDayId: string, cardId: string) => void;
+
   // Routine, Equipment & Program Preset actions
   renameRoutineDay: (routineDayId: string, newName: string) => void;
-  addRoutineDay: (name: string, splitTag?: RoutineSplitTag) => void;
+  addRoutineDay: (name: string, splitTag?: RoutineSplitTag) => string;
   deleteRoutineDay: (routineDayId: string) => void;
   setSplitMode: (mode: SplitMode) => void;
   applyProgramPreset: (presetId: string) => void;
@@ -660,6 +828,7 @@ export const useWorkoutStore = create<WorkoutStoreState>()(
   persist(
     (set, get) => ({
       routines: DEFAULT_ROUTINES,
+      exerciseDeck: DEFAULT_EXERCISE_DECK,
       weeks: [initialWeek],
       currentWeekId: initialWeekId,
       selectedDashboardWeekId: initialWeekId,
@@ -805,6 +974,59 @@ export const useWorkoutStore = create<WorkoutStoreState>()(
       setPerformanceDeclineWeeks: (weeks) =>
         set({ performanceDeclineWeeks: Math.max(0, Math.min(4, weeks)) }),
 
+      addExerciseCard: (card) => {
+        const created = normalizeExerciseCard({
+          ...card,
+          id: createId('card'),
+        });
+        set((state) => ({
+          exerciseDeck: [created, ...state.exerciseDeck],
+        }));
+        return created;
+      },
+
+      updateExerciseCard: (cardId, patch) =>
+        set((state) => ({
+          exerciseDeck: state.exerciseDeck.map((c) =>
+            c.id === cardId ? normalizeExerciseCard({ ...c, ...patch, id: c.id }) : c
+          ),
+        })),
+
+      deleteExerciseCard: (cardId) =>
+        set((state) => ({
+          exerciseDeck: state.exerciseDeck.filter((c) => c.id !== cardId),
+        })),
+
+      assembleCardIntoRoutine: (routineDayId, cardId) => {
+        const card = get().exerciseDeck.find((c) => c.id === cardId);
+        if (!card) return;
+        const assembled: ExerciseTemplate = {
+          id: createId('ex'),
+          cardId: card.id,
+          name: card.name,
+          category: card.category,
+          primaryMuscle: card.primaryMuscle,
+          secondaryMuscles: [...card.secondaryMuscles],
+          baseWeight: card.baseWeight,
+          targetSets: card.targetSets,
+          targetRepRange: card.targetRepRange,
+          restSeconds: card.restSeconds,
+          resistanceType: card.resistanceType ?? inferDefaultResistanceType(card.name),
+          weightUnit: card.weightUnit ?? 'kg',
+          isUnilateral: Boolean(card.isUnilateral),
+          unilateralMode: card.unilateralMode ?? 'per_side',
+          machineBrand: card.machineBrand,
+          note: card.note,
+        };
+        set((state) => ({
+          routines: state.routines.map((day) =>
+            day.id === routineDayId
+              ? { ...day, exercises: [...day.exercises, assembled] }
+              : day
+          ),
+        }));
+      },
+
       renameRoutineDay: (routineDayId, newName) => {
         const trimmed = newName.trim();
         if (!trimmed) return;
@@ -817,7 +1039,7 @@ export const useWorkoutStore = create<WorkoutStoreState>()(
 
       addRoutineDay: (name, splitTag = 'upper') => {
         const trimmed = name.trim();
-        if (!trimmed) return;
+        if (!trimmed) return '';
         const newDay: RoutineDay = {
           id: createId('day'),
           name: trimmed,
@@ -829,6 +1051,7 @@ export const useWorkoutStore = create<WorkoutStoreState>()(
         set((state) => ({
           routines: [...state.routines, newDay],
         }));
+        return newDay.id;
       },
 
       deleteRoutineDay: (routineDayId) =>
@@ -844,8 +1067,11 @@ export const useWorkoutStore = create<WorkoutStoreState>()(
       applyProgramPreset: (presetId) => {
         const preset = getProgramPresetById(presetId);
         if (!preset) return;
+        const cloned = clonePresetRoutines(preset.routines);
+        const merged = mergePresetExercisesIntoDeck(get().exerciseDeck, cloned);
         set({
-          routines: clonePresetRoutines(preset.routines),
+          routines: merged.routines,
+          exerciseDeck: merged.deck,
           activePresetId: preset.id,
           splitMode: preset.recommendedSplitMode,
           programCycleWeek: 1,
@@ -952,13 +1178,17 @@ export const useWorkoutStore = create<WorkoutStoreState>()(
           }),
         })),
 
-      resetRoutinesToDefault: () =>
+      resetRoutinesToDefault: () => {
+        const cloned = clonePresetRoutines(PROGRAM_PRESETS[0].routines);
+        const merged = mergePresetExercisesIntoDeck(get().exerciseDeck, cloned);
         set({
-          routines: clonePresetRoutines(PROGRAM_PRESETS[0].routines),
+          routines: merged.routines,
+          exerciseDeck: merged.deck,
           activePresetId: 'custom_3set_ul',
           splitMode: 'split_4',
           programCycleWeek: 1,
-        }),
+        });
+      },
 
       startSession: (routineDayId) => {
         const state = get();
@@ -1576,6 +1806,7 @@ export const useWorkoutStore = create<WorkoutStoreState>()(
           exportedAt: new Date().toISOString(),
           data: {
             routines: state.routines,
+            exerciseDeck: state.exerciseDeck,
             weeks: state.weeks,
             currentWeekId: state.currentWeekId,
             sessions: state.sessions,
@@ -1606,8 +1837,11 @@ export const useWorkoutStore = create<WorkoutStoreState>()(
             initialWeekId;
 
           const current = get();
+          const normalizedRoutines = normalizeRoutines(data.routines);
+          const migrated = migrateDeckAndLinkRoutines(normalizedRoutines, data.exerciseDeck);
           set({
-            routines: normalizeRoutines(data.routines),
+            routines: migrated.routines,
+            exerciseDeck: migrated.deck,
             weeks: data.weeks.length > 0 ? data.weeks : [initialWeek],
             currentWeekId: validCurrentWeekId,
             selectedDashboardWeekId: validCurrentWeekId,
@@ -1665,10 +1899,13 @@ export const useWorkoutStore = create<WorkoutStoreState>()(
       name: 'hypertrack-workout-storage-v1',
       merge: (persistedState, currentState) => {
         const persisted = (persistedState ?? {}) as Partial<WorkoutStoreState>;
+        const normalizedRoutines = normalizeRoutines(persisted.routines);
+        const migrated = migrateDeckAndLinkRoutines(normalizedRoutines, persisted.exerciseDeck);
         return {
           ...currentState,
           ...persisted,
-          routines: normalizeRoutines(persisted.routines),
+          routines: migrated.routines,
+          exerciseDeck: migrated.deck,
           sessions: normalizeSessions(persisted.sessions),
           userProfile: normalizeUserProfile(persisted.userProfile),
           boostMode: normalizeBoostMode(persisted.boostMode),
@@ -1684,6 +1921,7 @@ export const useWorkoutStore = create<WorkoutStoreState>()(
       },
       partialize: (state) => ({
         routines: state.routines,
+        exerciseDeck: state.exerciseDeck,
         weeks: state.weeks,
         currentWeekId: state.currentWeekId,
         selectedDashboardWeekId: state.selectedDashboardWeekId,
