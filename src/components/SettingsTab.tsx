@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import {
+  BookMarked,
   BookOpen,
   ChevronDown,
   ChevronUp,
@@ -20,16 +21,19 @@ import {
   FRACTIONAL_SET_WEIGHTS,
   SESSION_VOLUME_CAP,
 } from '../constants/hypertrophyRules';
+import { getProgramPresetById } from '../constants/programPresets';
 import {
   SCIENCE_PRINCIPLES_GUIDE,
   type ScienceGuideKey,
 } from '../constants/scienceGuides';
 import { ScienceInfoButton } from './ScienceInfoButton';
+import { ProgramPresetModal } from './ProgramPresetModal';
 import { playRestCompleteBeep, unlockAudioContext } from '../utils/audioAlert';
 
 export function SettingsTab() {
   const soundEnabled = useWorkoutStore((s) => s.soundEnabled);
   const vibrationEnabled = useWorkoutStore((s) => s.vibrationEnabled);
+  const activePresetId = useWorkoutStore((s) => s.activePresetId);
   const toggleSoundEnabled = useWorkoutStore((s) => s.toggleSoundEnabled);
   const toggleVibrationEnabled = useWorkoutStore((s) => s.toggleVibrationEnabled);
   const exportStateJson = useWorkoutStore((s) => s.exportStateJson);
@@ -39,9 +43,11 @@ export function SettingsTab() {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [statusMsg, setStatusMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [confirmClear, setConfirmClear] = useState(false);
+  const [presetModalOpen, setPresetModalOpen] = useState(false);
   const [openPrincipleId, setOpenPrincipleId] = useState<string | null>(
     SCIENCE_PRINCIPLES_GUIDE[0]?.id ?? null
   );
+  const activePreset = getProgramPresetById(activePresetId);
 
   const handleExport = () => {
     const json = exportStateJson();
@@ -78,8 +84,31 @@ export function SettingsTab() {
     <div className="space-y-4 pb-6">
       <div>
         <h1 className="text-lg font-bold text-zinc-50">설정 & 백업</h1>
-        <p className="text-xs text-zinc-400">근비대 과학 해설집, 타이머 알림 및 로컬 데이터 백업</p>
+        <p className="text-xs text-zinc-400">글로벌 프로그램 프리셋, 근비대 과학 해설집, 타이머 및 로컬 백업</p>
       </div>
+
+      {/* 12 Global Program Presets Quick Access */}
+      <section className="rounded-3xl border border-emerald-500/30 bg-emerald-950/15 p-4 flex items-center justify-between gap-3">
+        <div className="min-w-0">
+          <div className="text-[10px] font-bold uppercase tracking-wider text-emerald-400">
+            글로벌 12종 프로그램 프리셋
+          </div>
+          <div className="mt-0.5 truncate text-sm font-bold text-zinc-100">
+            {activePreset?.name ?? '맞춤 3세트 압축 상·하체'}
+          </div>
+          <div className="text-[11px] text-zinc-400">
+            근비대 5종 · 파워빌딩 3종 · 스트렝스 4종 (RIR/휴식 자동 적용)
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={() => setPresetModalOpen(true)}
+          className="flex h-10 shrink-0 items-center gap-1.5 rounded-xl bg-emerald-500 px-3 text-xs font-bold text-slate-950 active:scale-95 transition"
+        >
+          <BookMarked className="h-4 w-4" />
+          프리셋 불러오기
+        </button>
+      </section>
 
       {/* Deep Research Science Principles Guide (Top Section above Backup/Restore) */}
       <section className="rounded-3xl border border-zinc-800/90 bg-zinc-900/60 p-4 space-y-3">
@@ -387,6 +416,14 @@ export function SettingsTab() {
           </div>
         )}
       </section>
+
+      <ProgramPresetModal
+        open={presetModalOpen}
+        onClose={() => setPresetModalOpen(false)}
+        onApplied={(name) =>
+          setStatusMsg({ type: 'ok', text: `"${name}" 프로그램 프리셋이 적용되었습니다.` })
+        }
+      />
     </div>
   );
 }

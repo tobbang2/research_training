@@ -4,9 +4,35 @@ import {
   EXERCISE_CATEGORY_RULES,
   FRACTIONAL_SET_WEIGHTS,
   MUSCLE_GROUP_ORDER,
+  SESSION_VOLUME_CAP,
   type ExerciseCategory,
   type MuscleGroupId,
 } from '../constants/hypertrophyRules';
+import {
+  EXERCISE_PR_BONUS_XP,
+  OTHER_GYM_COMPLETION_XP,
+  SESSION_MAX_BONUS_XP,
+  calculateAssessmentLevels,
+  calculateBenchLevel,
+  calculateEpley1RM,
+  calculateLowerLevel,
+  calculatePullupLevel,
+  computeCompositeLevel,
+  detectBenchmarkAxis,
+  getWeeklyVolumePrescription,
+  round1,
+  round2,
+  type LowerBodyBenchmarkType,
+  type OnboardingInput,
+} from '../constants/levelSystem';
+import {
+  PROGRAM_PRESETS,
+  getProgramPresetById,
+  roundToBarbellPlate,
+  type PresetRoutineDayDef,
+  type RoutineSplitTag,
+  type SplitMode,
+} from '../constants/programPresets';
 
 export interface ExerciseTemplate {
   id: string;
@@ -17,6 +43,13 @@ export interface ExerciseTemplate {
   targetSets: number;
   targetRepRange: string;
   restSeconds: number;
+  targetRirMin?: number;
+  targetRirMax?: number;
+  defaultRir?: number;
+  tierLabel?: string;
+  tmLiftKey?: 'squat' | 'bench' | 'deadlift' | 'ohp';
+  tmPercentages?: number[];
+  autoProgressionKg?: number;
   note?: string;
 }
 
@@ -25,6 +58,7 @@ export interface RoutineDay {
   name: string;
   subtitle: string;
   recommendedDay: string;
+  splitTag?: RoutineSplitTag;
   exercises: ExerciseTemplate[];
 }
 
@@ -45,6 +79,13 @@ export interface ExerciseLog {
   secondaryMuscles: MuscleGroupId[];
   targetRepRange: string;
   restSeconds: number;
+  targetRirMin?: number;
+  targetRirMax?: number;
+  tierLabel?: string;
+  tmLiftKey?: 'squat' | 'bench' | 'deadlift' | 'ohp';
+  tmPercentages?: number[];
+  autoProgressionKg?: number;
+  isOtherGymMachine?: boolean;
   note?: string;
   sets: SetLog[];
 }
@@ -54,9 +95,14 @@ export interface WorkoutSession {
   weekId: string;
   routineDayId: string;
   routineDayName: string;
+  splitTag?: RoutineSplitTag;
+  presetId?: string;
   startedAt: string;
   completedAt?: string;
   status: 'in_progress' | 'completed';
+  earnedLevelXp?: number;
+  levelAfterSession?: number;
+  levelGainReasons?: string[];
   exercises: ExerciseLog[];
 }
 
@@ -90,327 +136,150 @@ export interface PreviousPerformance {
   topSet: { weight: number; reps: number; rir: number };
 }
 
+export interface TrainingMaxMap {
+  squat: number;
+  bench: number;
+  deadlift: number;
+  ohp: number;
+}
+
+export interface UserLevelProfile {
+  onboardingCompleted: boolean;
+  bodyWeightKg: number;
+  pullupMaxReps: number;
+  benchWeightKg: number;
+  benchReps: number;
+  lowerExercise: LowerBodyBenchmarkType;
+  lowerWeightKg: number;
+  lowerReps: number;
+  pullLevel: number;
+  benchLevel: number;
+  lowerLevel: number;
+  bonusXp: number;
+  totalLevel: number;
+  peakLevel: number;
+  deloadProtectionMode: boolean;
+  prescribedWeeklySets: { min: number; max: number };
+  lastAssessedAt?: string;
+  lastLevelGain?: {
+    delta: number;
+    reasons: string[];
+    at: string;
+  } | null;
+}
+
 function createId(prefix: string): string {
   return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
 }
 
-/**
- * 리서치 보고서 기준선 템플릿: 중·상급자 주 4회 상·하체 분할 (분수 세트 회계 적용)
- */
-export const DEFAULT_ROUTINES: RoutineDay[] = [
-  {
-    id: 'upper_a',
-    name: 'Upper A',
-    subtitle: '상체 A · 인클라인 프레스 & 수직 당기기',
-    recommendedDay: '월요일',
-    exercises: [
-      {
-        id: 'ua_incline_bench',
-        name: '바벨 인클라인 벤치프레스',
-        category: 'axial_compound',
-        primaryMuscle: 'chest',
-        secondaryMuscles: ['triceps', 'front_delts'],
-        targetSets: 3,
-        targetRepRange: '6–8',
-        restSeconds: 180,
-        note: '견갑 고정 · 가슴 상부 기계적 장력 집중',
-      },
-      {
-        id: 'ua_chinup_pulldown',
-        name: '중량 친업 / 랫풀다운',
-        category: 'compound',
-        primaryMuscle: 'back',
-        secondaryMuscles: ['biceps'],
-        targetSets: 3,
-        targetRepRange: '6–10',
-        restSeconds: 165,
-        note: '수직 당기기 · 광배근 최대 신장',
-      },
-      {
-        id: 'ua_db_flat_press',
-        name: '덤벨 플랫 프레스',
-        category: 'compound',
-        primaryMuscle: 'chest',
-        secondaryMuscles: ['triceps', 'front_delts'],
-        targetSets: 3,
-        targetRepRange: '8–12',
-        restSeconds: 120,
-      },
-      {
-        id: 'ua_chest_supported_row',
-        name: '체스트 서포티드 머신 로우',
-        category: 'compound',
-        primaryMuscle: 'back',
-        secondaryMuscles: ['biceps', 'rear_delts'],
-        targetSets: 3,
-        targetRepRange: '8–12',
-        restSeconds: 120,
-        note: '수평 당기기 · 요추 피로 최소화',
-      },
-      {
-        id: 'ua_cable_lateral_raise',
-        name: '케이블 레터럴 레이즈',
-        category: 'isolation',
-        primaryMuscle: 'side_delts',
-        secondaryMuscles: [],
-        targetSets: 3,
-        targetRepRange: '12–15',
-        restSeconds: 90,
-      },
-      {
-        id: 'ua_oh_triceps_ext',
-        name: '오버헤드 케이블 삼두 익스텐션',
-        category: 'isolation',
-        primaryMuscle: 'triceps',
-        secondaryMuscles: [],
-        targetSets: 3,
-        targetRepRange: '10–15',
-        restSeconds: 90,
-        note: '이관절 삼두 장두 직접 고립 필수',
-      },
-      {
-        id: 'ua_incline_db_curl',
-        name: '인클라인 덤벨 컬',
-        category: 'isolation',
-        primaryMuscle: 'biceps',
-        secondaryMuscles: [],
-        targetSets: 2,
-        targetRepRange: '10–15',
-        restSeconds: 90,
-        note: '삼두와 60초 교대 슈퍼세트 가능',
-      },
-    ],
-  },
-  {
-    id: 'lower_a',
-    name: 'Lower A',
-    subtitle: '하체 A · 스쿼트 & RDL 중심',
-    recommendedDay: '화요일',
-    exercises: [
-      {
-        id: 'la_squat',
-        name: '바벨 백 스쿼트 / 핵 스쿼트',
-        category: 'axial_compound',
-        primaryMuscle: 'quads',
-        secondaryMuscles: ['glutes'],
-        targetSets: 3,
-        targetRepRange: '6–8',
-        restSeconds: 210,
-        note: '햄스트링 간접 0세트(해부학적 예외)',
-      },
-      {
-        id: 'la_rdl',
-        name: '바벨 루마니안 데드리프트',
-        category: 'axial_compound',
-        primaryMuscle: 'hamstrings',
-        secondaryMuscles: ['glutes'],
-        targetSets: 3,
-        targetRepRange: '6–10',
-        restSeconds: 180,
-        note: '축하중 힙힌지 · 신장성 수축 통제',
-      },
-      {
-        id: 'la_leg_press',
-        name: '45° 레그프레스',
-        category: 'compound',
-        primaryMuscle: 'quads',
-        secondaryMuscles: ['glutes'],
-        targetSets: 3,
-        targetRepRange: '10–12',
-        restSeconds: 150,
-      },
-      {
-        id: 'la_seated_leg_curl',
-        name: '시티드 레그 컬',
-        category: 'isolation',
-        primaryMuscle: 'hamstrings',
-        secondaryMuscles: [],
-        targetSets: 3,
-        targetRepRange: '10–15',
-        restSeconds: 90,
-        note: '고관절 굴곡 상태 신장 강조',
-      },
-      {
-        id: 'la_leg_ext',
-        name: '레그 익스텐션',
-        category: 'isolation',
-        primaryMuscle: 'quads',
-        secondaryMuscles: [],
-        targetSets: 3,
-        targetRepRange: '12–15',
-        restSeconds: 90,
-        note: '이관절 대퇴직근 직접 표적',
-      },
-      {
-        id: 'la_standing_calf',
-        name: '스탠딩 카프 레이즈',
-        category: 'isolation',
-        primaryMuscle: 'calves',
-        secondaryMuscles: [],
-        targetSets: 3,
-        targetRepRange: '10–15',
-        restSeconds: 90,
-      },
-    ],
-  },
-  {
-    id: 'upper_b',
-    name: 'Upper B',
-    subtitle: '상체 B · 로우 & 인클라인 프레스/플라이',
-    recommendedDay: '목요일',
-    exercises: [
-      {
-        id: 'ub_tbar_row',
-        name: '체스트 서포티드 T바 로우',
-        category: 'compound',
-        primaryMuscle: 'back',
-        secondaryMuscles: ['biceps', 'rear_delts'],
-        targetSets: 3,
-        targetRepRange: '8–10',
-        restSeconds: 150,
-      },
-      {
-        id: 'ub_high_incline_db',
-        name: '하이 인클라인 덤벨 프레스',
-        category: 'compound',
-        primaryMuscle: 'chest',
-        secondaryMuscles: ['triceps', 'front_delts'],
-        targetSets: 3,
-        targetRepRange: '8–10',
-        restSeconds: 150,
-      },
-      {
-        id: 'ub_neutral_pulldown',
-        name: '뉴트럴 그립 랫풀다운',
-        category: 'compound',
-        primaryMuscle: 'back',
-        secondaryMuscles: ['biceps'],
-        targetSets: 3,
-        targetRepRange: '10–12',
-        restSeconds: 120,
-      },
-      {
-        id: 'ub_cable_fly',
-        name: '케이블 체스트 플라이',
-        category: 'isolation',
-        primaryMuscle: 'chest',
-        secondaryMuscles: [],
-        targetSets: 3,
-        targetRepRange: '12–15',
-        restSeconds: 90,
-      },
-      {
-        id: 'ub_db_lateral_raise',
-        name: '덤벨 레터럴 레이즈',
-        category: 'isolation',
-        primaryMuscle: 'side_delts',
-        secondaryMuscles: [],
-        targetSets: 4,
-        targetRepRange: '12–20',
-        restSeconds: 90,
-      },
-      {
-        id: 'ub_triceps_pushdown',
-        name: '케이블 삼두 푸시다운',
-        category: 'isolation',
-        primaryMuscle: 'triceps',
-        secondaryMuscles: [],
-        targetSets: 3,
-        targetRepRange: '10–15',
-        restSeconds: 90,
-      },
-      {
-        id: 'ub_preacher_curl',
-        name: 'EZ바 프리처 컬',
-        category: 'isolation',
-        primaryMuscle: 'biceps',
-        secondaryMuscles: [],
-        targetSets: 3,
-        targetRepRange: '10–15',
-        restSeconds: 90,
-      },
-    ],
-  },
-  {
-    id: 'lower_b',
-    name: 'Lower B',
-    subtitle: '하체 B · 둔근/편측 스쿼트 & 고립',
-    recommendedDay: '금요일',
-    exercises: [
-      {
-        id: 'lb_hip_thrust',
-        name: '바벨 힙 쓰러스트',
-        category: 'compound',
-        primaryMuscle: 'glutes',
-        secondaryMuscles: [],
-        targetSets: 3,
-        targetRepRange: '8–12',
-        restSeconds: 150,
-      },
-      {
-        id: 'lb_bulgarian_split',
-        name: '불가리안 스플릿 스쿼트',
-        category: 'compound',
-        primaryMuscle: 'quads',
-        secondaryMuscles: ['glutes'],
-        targetSets: 3,
-        targetRepRange: '8–12',
-        restSeconds: 150,
-      },
-      {
-        id: 'lb_lying_leg_curl',
-        name: '라잉 레그 컬',
-        category: 'isolation',
-        primaryMuscle: 'hamstrings',
-        secondaryMuscles: [],
-        targetSets: 2,
-        targetRepRange: '10–15',
-        restSeconds: 90,
-      },
-      {
-        id: 'lb_back_ext',
-        name: '45° 백 익스텐션 (힙힌지)',
-        category: 'compound',
-        primaryMuscle: 'hamstrings',
-        secondaryMuscles: ['glutes'],
-        targetSets: 2,
-        targetRepRange: '10–15',
-        restSeconds: 90,
-      },
-      {
-        id: 'lb_leg_ext',
-        name: '레그 익스텐션',
-        category: 'isolation',
-        primaryMuscle: 'quads',
-        secondaryMuscles: [],
-        targetSets: 3,
-        targetRepRange: '12–15',
-        restSeconds: 90,
-      },
-      {
-        id: 'lb_legpress_calf',
-        name: '레그프레스 카프 레이즈',
-        category: 'isolation',
-        primaryMuscle: 'calves',
-        secondaryMuscles: [],
-        targetSets: 3,
-        targetRepRange: '12–15',
-        restSeconds: 90,
-      },
-    ],
-  },
-];
+function clonePresetRoutines(presetRoutines: PresetRoutineDayDef[]): RoutineDay[] {
+  return presetRoutines.map((day) => ({
+    ...day,
+    exercises: day.exercises.map((ex) => ({
+      ...ex,
+      secondaryMuscles: [...ex.secondaryMuscles],
+      tmPercentages: ex.tmPercentages ? [...ex.tmPercentages] : undefined,
+    })),
+  }));
+}
+
+export const DEFAULT_ROUTINES: RoutineDay[] = clonePresetRoutines(
+  PROGRAM_PRESETS[0].routines
+);
+
+function createInitialUserProfile(): UserLevelProfile {
+  const defaultInput: OnboardingInput = {
+    bodyWeightKg: 75,
+    pullupMaxReps: 5,
+    benchWeightKg: 60,
+    benchReps: 8,
+    lowerExercise: 'squat',
+    lowerWeightKg: 80,
+    lowerReps: 8,
+  };
+  const breakdown = calculateAssessmentLevels(defaultInput);
+  const initialTotal = computeCompositeLevel(
+    breakdown.pullLevel,
+    breakdown.benchLevel,
+    breakdown.lowerLevel,
+    0
+  );
+  const prescription = getWeeklyVolumePrescription(initialTotal);
+
+  return {
+    onboardingCompleted: false,
+    ...defaultInput,
+    pullLevel: breakdown.pullLevel,
+    benchLevel: breakdown.benchLevel,
+    lowerLevel: breakdown.lowerLevel,
+    bonusXp: 0,
+    totalLevel: initialTotal,
+    peakLevel: initialTotal,
+    deloadProtectionMode: false,
+    prescribedWeeklySets: { min: prescription.minSets, max: prescription.maxSets },
+    lastLevelGain: null,
+  };
+}
+
+const DEFAULT_TRAINING_MAXES: TrainingMaxMap = {
+  squat: 90,
+  bench: 70,
+  deadlift: 110,
+  ohp: 45,
+};
 
 function parseDefaultReps(repRange: string): number {
   const match = repRange.match(/\d+/);
   return match ? Number(match[0]) : 10;
 }
 
+export function inferSplitTag(routine: { name: string; subtitle?: string; splitTag?: RoutineSplitTag }): RoutineSplitTag {
+  if (routine.splitTag) return routine.splitTag;
+  const text = `${routine.name} ${routine.subtitle ?? ''}`.toLowerCase();
+  if (text.includes('power') || text.includes('파워') || text.includes('5/3/1') || text.includes('nsuns') || text.includes('gzclp')) {
+    return 'power';
+  }
+  if (text.includes('hypertrophy') || text.includes('근비대')) return 'hypertrophy';
+  if (text.includes('push') || text.includes('밀기')) return 'push';
+  if (text.includes('pull') || text.includes('당기기')) return 'pull';
+  if (text.includes('lower') || text.includes('legs') || text.includes('하체')) return 'lower';
+  if (text.includes('전신') || text.includes('full') || text.includes('5×5') || text.includes('5x5')) return 'full';
+  return 'upper';
+}
+
+/**
+ * 순환 모드(2분할/3분할 등)에서 직전 완료 세션을 기준으로 오늘 수행할 다음 루틴 ID 반환
+ */
+export function getNextCyclicRoutineId(
+  routines: RoutineDay[],
+  sessions: WorkoutSession[],
+  splitMode: SplitMode
+): string | null {
+  if (routines.length === 0) return null;
+  if (splitMode === 'free') return null;
+
+  const completed = [...sessions]
+    .filter((s) => s.status === 'completed')
+    .sort(
+      (a, b) =>
+        new Date(b.completedAt || b.startedAt).getTime() -
+        new Date(a.completedAt || a.startedAt).getTime()
+    );
+
+  if (completed.length === 0) {
+    return routines[0].id;
+  }
+
+  const lastRoutineId = completed[0].routineDayId;
+  const lastIdx = routines.findIndex((r) => r.id === lastRoutineId);
+  if (lastIdx === -1) {
+    return routines[0].id;
+  }
+  return routines[(lastIdx + 1) % routines.length].id;
+}
+
 /**
  * 특정 주차(weekId)의 부위별 누적 유효 세트 수(분수 세트) 계산
- * - 완료(completed === true)이고 RIR <= 4 인 하드 세트만 유효 세트로 합산
- * - 주동근 1.0, 협력근 0.5 가중치 적용
- * - 부위별 주간 빈도(sessionCount) 및 단일 세션 최대 볼륨(maxSessionSets) 동시 산출
  */
 export function calculateWeeklyVolume(
   sessions: WorkoutSession[],
@@ -464,7 +333,49 @@ export function calculateWeeklyVolume(
 }
 
 /**
+ * 단일 세션의 부위별 분수 세트 계산 (히스토리 캘린더 요약 및 정크 볼륨 판별용)
+ */
+export function calculateSessionFractionalSets(
+  session: WorkoutSession
+): Array<{ muscleId: MuscleGroupId; sets: number }> {
+  const map: Partial<Record<MuscleGroupId, number>> = {};
+  for (const ex of session.exercises) {
+    const effectiveCount = ex.sets.filter(
+      (st) => st.completed && st.rir <= FRACTIONAL_SET_WEIGHTS.MAX_EFFECTIVE_RIR
+    ).length;
+    if (effectiveCount === 0) continue;
+
+    map[ex.primaryMuscle] = (map[ex.primaryMuscle] ?? 0) + effectiveCount * FRACTIONAL_SET_WEIGHTS.PRIMARY;
+    const uniqueSecs = new Set(ex.secondaryMuscles.filter((m) => m !== ex.primaryMuscle));
+    for (const sec of uniqueSecs) {
+      map[sec] = (map[sec] ?? 0) + effectiveCount * FRACTIONAL_SET_WEIGHTS.SECONDARY;
+    }
+  }
+
+  return MUSCLE_GROUP_ORDER.filter((m) => (map[m] ?? 0) > 0).map((m) => ({
+    muscleId: m,
+    sets: map[m] ?? 0,
+  }));
+}
+
+/**
+ * 단일 세션 총 톤수(kg) 계산
+ */
+export function calculateSessionTonnage(session: WorkoutSession): number {
+  let total = 0;
+  for (const ex of session.exercises) {
+    for (const st of ex.sets) {
+      if (st.completed && st.weight > 0 && st.reps > 0) {
+        total += st.weight * st.reps;
+      }
+    }
+  }
+  return Math.round(total);
+}
+
+/**
  * 직전 세션의 동일 종목 기록 조회 (점진적 과부하 비교용)
+ * - 타 센터 기구(isOtherGymMachine === true) 기록은 주력 헬스장 기록을 덮어쓰지 않도록 제외
  */
 export function getPreviousExercisePerformance(
   sessions: WorkoutSession[],
@@ -478,7 +389,9 @@ export function getPreviousExercisePerformance(
 
   for (const session of sorted) {
     const match = session.exercises.find(
-      (ex) => ex.exerciseId === exerciseId || ex.exerciseName === exerciseName
+      (ex) =>
+        !ex.isOtherGymMachine &&
+        (ex.exerciseId === exerciseId || ex.exerciseName === exerciseName)
     );
     if (!match) continue;
     const completedSets = match.sets
@@ -514,7 +427,28 @@ export interface WorkoutStoreState {
   soundEnabled: boolean;
   vibrationEnabled: boolean;
 
-  // Routine management
+  // Stage 2: Wuxia Lv. 1~100 & Onboarding
+  userProfile: UserLevelProfile;
+
+  // Stage 3: Split Loop Mode & 12 Global Presets
+  splitMode: SplitMode;
+  activePresetId: string;
+  programCycleWeek: number;
+  trainingMaxes: TrainingMaxMap;
+
+  // Profile & Onboarding actions
+  saveOnboardingAssessment: (input: OnboardingInput) => void;
+  dismissOnboarding: () => void;
+  toggleDeloadProtectionMode: () => void;
+
+  // Routine & Program Preset actions
+  renameRoutineDay: (routineDayId: string, newName: string) => void;
+  addRoutineDay: (name: string, splitTag?: RoutineSplitTag) => void;
+  deleteRoutineDay: (routineDayId: string) => void;
+  setSplitMode: (mode: SplitMode) => void;
+  applyProgramPreset: (presetId: string) => void;
+  setProgramCycleWeek: (week: number) => void;
+  updateTrainingMax: (lift: keyof TrainingMaxMap, kg: number) => void;
   addExerciseToRoutine: (routineDayId: string, exercise: Omit<ExerciseTemplate, 'id'>) => void;
   updateExerciseInRoutine: (
     routineDayId: string,
@@ -528,6 +462,7 @@ export interface WorkoutStoreState {
   // Session & set logging
   startSession: (routineDayId: string) => string;
   setActiveSession: (sessionId: string | null) => void;
+  toggleOtherGymMachine: (sessionId: string, exerciseId: string) => void;
   updateSet: (
     sessionId: string,
     exerciseId: string,
@@ -587,6 +522,136 @@ export const useWorkoutStore = create<WorkoutStoreState>()(
       soundEnabled: true,
       vibrationEnabled: true,
 
+      userProfile: createInitialUserProfile(),
+      splitMode: 'split_4',
+      activePresetId: 'custom_3set_ul',
+      programCycleWeek: 1,
+      trainingMaxes: DEFAULT_TRAINING_MAXES,
+
+      saveOnboardingAssessment: (input) => {
+        const breakdown = calculateAssessmentLevels(input);
+        const exactTotal = computeCompositeLevel(
+          breakdown.pullLevel,
+          breakdown.benchLevel,
+          breakdown.lowerLevel,
+          0
+        );
+        const prescription = getWeeklyVolumePrescription(exactTotal);
+
+        const benchTm = roundToBarbellPlate(breakdown.benchE1rm * 0.9);
+        const squatEqE1rm =
+          input.lowerExercise === 'leg_press'
+            ? breakdown.lowerE1rm * 0.6
+            : breakdown.lowerE1rm;
+        const squatTm = roundToBarbellPlate(squatEqE1rm * 0.9);
+        const deadliftTm = roundToBarbellPlate(squatEqE1rm * 1.15 * 0.9);
+        const ohpTm = roundToBarbellPlate(breakdown.benchE1rm * 0.65 * 0.9);
+
+        set((state) => ({
+          userProfile: {
+            ...state.userProfile,
+            ...input,
+            onboardingCompleted: true,
+            pullLevel: breakdown.pullLevel,
+            benchLevel: breakdown.benchLevel,
+            lowerLevel: breakdown.lowerLevel,
+            bonusXp: 0,
+            totalLevel: exactTotal,
+            peakLevel: exactTotal,
+            prescribedWeeklySets: {
+              min: prescription.minSets,
+              max: prescription.maxSets,
+            },
+            lastAssessedAt: new Date().toISOString(),
+            lastLevelGain: null,
+          },
+          trainingMaxes: {
+            squat: squatTm > 0 ? squatTm : state.trainingMaxes.squat,
+            bench: benchTm > 0 ? benchTm : state.trainingMaxes.bench,
+            deadlift: deadliftTm > 0 ? deadliftTm : state.trainingMaxes.deadlift,
+            ohp: ohpTm > 0 ? ohpTm : state.trainingMaxes.ohp,
+          },
+        }));
+      },
+
+      dismissOnboarding: () =>
+        set((state) => ({
+          userProfile: {
+            ...state.userProfile,
+            onboardingCompleted: true,
+          },
+        })),
+
+      toggleDeloadProtectionMode: () =>
+        set((state) => {
+          const nextEnabled = !state.userProfile.deloadProtectionMode;
+          return {
+            userProfile: {
+              ...state.userProfile,
+              deloadProtectionMode: nextEnabled,
+              peakLevel: Math.max(state.userProfile.peakLevel, state.userProfile.totalLevel),
+            },
+          };
+        }),
+
+      renameRoutineDay: (routineDayId, newName) => {
+        const trimmed = newName.trim();
+        if (!trimmed) return;
+        set((state) => ({
+          routines: state.routines.map((day) =>
+            day.id === routineDayId ? { ...day, name: trimmed } : day
+          ),
+        }));
+      },
+
+      addRoutineDay: (name, splitTag = 'upper') => {
+        const trimmed = name.trim();
+        if (!trimmed) return;
+        const newDay: RoutineDay = {
+          id: createId('day'),
+          name: trimmed,
+          subtitle: '커스텀 분할 루틴',
+          recommendedDay: `Day ${get().routines.length + 1}`,
+          splitTag,
+          exercises: [],
+        };
+        set((state) => ({
+          routines: [...state.routines, newDay],
+        }));
+      },
+
+      deleteRoutineDay: (routineDayId) =>
+        set((state) => {
+          if (state.routines.length <= 1) return state;
+          return {
+            routines: state.routines.filter((d) => d.id !== routineDayId),
+          };
+        }),
+
+      setSplitMode: (mode) => set({ splitMode: mode }),
+
+      applyProgramPreset: (presetId) => {
+        const preset = getProgramPresetById(presetId);
+        if (!preset) return;
+        set({
+          routines: clonePresetRoutines(preset.routines),
+          activePresetId: preset.id,
+          splitMode: preset.recommendedSplitMode,
+          programCycleWeek: 1,
+        });
+      },
+
+      setProgramCycleWeek: (week) =>
+        set({ programCycleWeek: Math.max(1, Math.min(6, week)) }),
+
+      updateTrainingMax: (lift, kg) =>
+        set((state) => ({
+          trainingMaxes: {
+            ...state.trainingMaxes,
+            [lift]: Math.max(0, Math.round(kg * 2) / 2),
+          },
+        })),
+
       addExerciseToRoutine: (routineDayId, exercise) =>
         set((state) => ({
           routines: state.routines.map((day) =>
@@ -640,11 +705,16 @@ export const useWorkoutStore = create<WorkoutStoreState>()(
           }),
         })),
 
-      resetRoutinesToDefault: () => set({ routines: DEFAULT_ROUTINES }),
+      resetRoutinesToDefault: () =>
+        set({
+          routines: clonePresetRoutines(PROGRAM_PRESETS[0].routines),
+          activePresetId: 'custom_3set_ul',
+          splitMode: 'split_4',
+          programCycleWeek: 1,
+        }),
 
       startSession: (routineDayId) => {
         const state = get();
-        // 이미 진행 중인 동일 루틴 세션이 있으면 재개
         const existingInProgress = state.sessions.find(
           (s) =>
             s.weekId === state.currentWeekId &&
@@ -659,19 +729,69 @@ export const useWorkoutStore = create<WorkoutStoreState>()(
         const routine = state.routines.find((r) => r.id === routineDayId);
         if (!routine) return '';
 
+        const activePreset = getProgramPresetById(state.activePresetId);
+        const cycleWeekInfo = activePreset?.cycleWeeks?.find(
+          (cw) => cw.week === state.programCycleWeek
+        );
+
         const sessionId = createId('sess');
         const exercises: ExerciseLog[] = routine.exercises.map((tpl) => {
           const prev = getPreviousExercisePerformance(state.sessions, tpl.id, tpl.name);
-          const defaultRir = EXERCISE_CATEGORY_RULES[tpl.category].defaultTargetRir;
+          const defaultRir =
+            tpl.defaultRir ?? EXERCISE_CATEGORY_RULES[tpl.category].defaultTargetRir;
           const defaultReps = parseDefaultReps(tpl.targetRepRange);
 
-          const sets: SetLog[] = Array.from({ length: tpl.targetSets }, (_, i) => {
+          // Determine percentages if TM-based (5/3/1, nSuns, Candito)
+          let effectivePercentages = tpl.tmPercentages;
+          let effectiveRepScheme: string[] | undefined;
+          if (tpl.tmLiftKey && cycleWeekInfo?.percentages && activePreset?.id === 'wendler_531') {
+            effectivePercentages = cycleWeekInfo.percentages;
+            effectiveRepScheme = cycleWeekInfo.repScheme;
+          } else if (
+            tpl.tmLiftKey &&
+            cycleWeekInfo?.percentages &&
+            activePreset?.id === 'candito_6week' &&
+            tpl.tierLabel?.includes('주기화')
+          ) {
+            effectivePercentages = cycleWeekInfo.percentages;
+            effectiveRepScheme = cycleWeekInfo.repScheme;
+          }
+
+          const tmKg = tpl.tmLiftKey ? state.trainingMaxes[tpl.tmLiftKey] : 0;
+          const setCount =
+            effectivePercentages && effectivePercentages.length > 0 && activePreset?.id === 'wendler_531'
+              ? effectivePercentages.length
+              : tpl.targetSets;
+
+          // StrongLifts 5x5 auto +2.5kg progression if previous session completed all sets & target reps
+          let autoProgressedWeight: number | null = null;
+          if (tpl.autoProgressionKg && prev && prev.sets.length >= tpl.targetSets) {
+            const allHitTarget = prev.sets.every((ps) => ps.reps >= defaultReps && ps.weight > 0);
+            if (allHitTarget) {
+              autoProgressedWeight = Math.round((prev.topSet.weight + tpl.autoProgressionKg) * 4) / 4;
+            }
+          }
+
+          const sets: SetLog[] = Array.from({ length: setCount }, (_, i) => {
             const prevSet = prev?.sets[i] ?? prev?.sets[prev.sets.length - 1];
+            const pct = effectivePercentages?.[i];
+            const tmWeight = pct && tmKg > 0 ? roundToBarbellPlate(tmKg * pct) : null;
+            const schemeReps = effectiveRepScheme?.[i]
+              ? parseDefaultReps(effectiveRepScheme[i])
+              : null;
+
             return {
               id: createId('set'),
-              weight: prevSet ? prevSet.weight : 0,
-              reps: prevSet ? prevSet.reps : defaultReps,
-              rir: prevSet ? prevSet.rir : defaultRir,
+              weight:
+                tmWeight !== null
+                  ? tmWeight
+                  : autoProgressedWeight !== null
+                  ? autoProgressedWeight
+                  : prevSet
+                  ? prevSet.weight
+                  : 0,
+              reps: schemeReps ?? (prevSet ? prevSet.reps : defaultReps),
+              rir: cycleWeekInfo?.isDeload ? 4 : prevSet ? prevSet.rir : defaultRir,
               completed: false,
             };
           });
@@ -682,9 +802,19 @@ export const useWorkoutStore = create<WorkoutStoreState>()(
             category: tpl.category,
             primaryMuscle: tpl.primaryMuscle,
             secondaryMuscles: [...tpl.secondaryMuscles],
-            targetRepRange: tpl.targetRepRange,
+            targetRepRange: effectiveRepScheme ? effectiveRepScheme.join('/') : tpl.targetRepRange,
             restSeconds: tpl.restSeconds,
-            note: tpl.note,
+            targetRirMin: tpl.targetRirMin,
+            targetRirMax: tpl.targetRirMax,
+            tierLabel: tpl.tierLabel,
+            tmLiftKey: tpl.tmLiftKey,
+            tmPercentages: effectivePercentages ? [...effectivePercentages] : undefined,
+            autoProgressionKg: tpl.autoProgressionKg,
+            isOtherGymMachine: false,
+            note:
+              autoProgressedWeight !== null
+                ? `직전 5×5 완수! +${tpl.autoProgressionKg}kg 증량 제안(${autoProgressedWeight}kg) 자동 적용`
+                : tpl.note,
             sets,
           };
         });
@@ -694,6 +824,8 @@ export const useWorkoutStore = create<WorkoutStoreState>()(
           weekId: state.currentWeekId,
           routineDayId: routine.id,
           routineDayName: routine.name,
+          splitTag: inferSplitTag(routine),
+          presetId: state.activePresetId,
           startedAt: new Date().toISOString(),
           status: 'in_progress',
           exercises,
@@ -708,6 +840,22 @@ export const useWorkoutStore = create<WorkoutStoreState>()(
       },
 
       setActiveSession: (sessionId) => set({ activeSessionId: sessionId }),
+
+      toggleOtherGymMachine: (sessionId, exerciseId) =>
+        set((state) => ({
+          sessions: state.sessions.map((s) =>
+            s.id !== sessionId
+              ? s
+              : {
+                  ...s,
+                  exercises: s.exercises.map((ex) =>
+                    ex.exerciseId !== exerciseId
+                      ? ex
+                      : { ...ex, isOtherGymMachine: !ex.isOtherGymMachine }
+                  ),
+                }
+          ),
+        })),
 
       updateSet: (sessionId, exerciseId, setId, patch) =>
         set((state) => ({
@@ -782,7 +930,8 @@ export const useWorkoutStore = create<WorkoutStoreState>()(
                   exercises: s.exercises.map((ex) => {
                     if (ex.exerciseId !== exerciseId) return ex;
                     const last = ex.sets[ex.sets.length - 1];
-                    const defaultRir = EXERCISE_CATEGORY_RULES[ex.category].defaultTargetRir;
+                    const defaultRir =
+                      ex.targetRirMin ?? EXERCISE_CATEGORY_RULES[ex.category].defaultTargetRir;
                     const newSet: SetLog = {
                       id: createId('set'),
                       weight: last ? last.weight : 0,
@@ -812,16 +961,210 @@ export const useWorkoutStore = create<WorkoutStoreState>()(
           ),
         })),
 
-      finishSession: (sessionId) =>
-        set((state) => ({
-          sessions: state.sessions.map((s) =>
+      finishSession: (sessionId) => {
+        const state = get();
+        const session = state.sessions.find((s) => s.id === sessionId);
+        if (!session) return;
+
+        const nowIso = new Date().toISOString();
+        const profile = state.userProfile;
+
+        // Track cumulative per-muscle fractional sets in this session to filter out >11 sets junk volume
+        const muscleRunningSets: Partial<Record<MuscleGroupId, number>> = {};
+
+        let nextPullReps = profile.pullupMaxReps;
+        let nextPullLevel = profile.pullLevel;
+        let nextBenchWeight = profile.benchWeightKg;
+        let nextBenchReps = profile.benchReps;
+        let nextBenchLevel = profile.benchLevel;
+        let nextLowerExercise = profile.lowerExercise;
+        let nextLowerWeight = profile.lowerWeightKg;
+        let nextLowerReps = profile.lowerReps;
+        let nextLowerLevel = profile.lowerLevel;
+
+        let sessionBonusXp = 0;
+        const gainReasons: string[] = [];
+
+        const currentBenchE1rm = calculateEpley1RM(profile.benchWeightKg, profile.benchReps);
+
+        for (const ex of session.exercises) {
+          const validCompletedSets: SetLog[] = [];
+
+          for (const st of ex.sets) {
+            if (!st.completed) continue;
+            const isEffectiveRir = st.rir <= FRACTIONAL_SET_WEIGHTS.MAX_EFFECTIVE_RIR;
+            if (!isEffectiveRir) continue;
+
+            const currentPrimarySets = muscleRunningSets[ex.primaryMuscle] ?? 0;
+            const nextPrimarySets = currentPrimarySets + FRACTIONAL_SET_WEIGHTS.PRIMARY;
+            muscleRunningSets[ex.primaryMuscle] = nextPrimarySets;
+
+            // Secondary fractional tracking
+            const uniqueSecs = new Set(ex.secondaryMuscles.filter((m) => m !== ex.primaryMuscle));
+            for (const sec of uniqueSecs) {
+              muscleRunningSets[sec] =
+                (muscleRunningSets[sec] ?? 0) + FRACTIONAL_SET_WEIGHTS.SECONDARY;
+            }
+
+            // Junk volume protection: sets exceeding 11 fractional sets for primary muscle earn 0 XP
+            if (nextPrimarySets <= SESSION_VOLUME_CAP.HARD_CAP) {
+              validCompletedSets.push(st);
+            }
+          }
+
+          if (validCompletedSets.length === 0) continue;
+
+          // Different-gym equipment: do NOT overwrite PR or previous record, only grant small completion XP within session cap
+          if (ex.isOtherGymMachine) {
+            if (sessionBonusXp < SESSION_MAX_BONUS_XP) {
+              const add = Math.min(OTHER_GYM_COMPLETION_XP, SESSION_MAX_BONUS_XP - sessionBonusXp);
+              sessionBonusXp = round2(sessionBonusXp + add);
+              if (!gainReasons.includes('타 센터 세션 완주 보너스')) {
+                gainReasons.push('타 센터 세션 완주 보너스');
+              }
+            }
+            continue;
+          }
+
+          // Check benchmark axis PR update
+          const axis = detectBenchmarkAxis(ex.exerciseName);
+          let axisUpgraded = false;
+
+          if (axis === 'pull') {
+            const bestReps = Math.max(...validCompletedSets.map((s) => s.reps));
+            if (bestReps > nextPullReps) {
+              const calc = calculatePullupLevel(profile.bodyWeightKg, bestReps);
+              if (calc.level > nextPullLevel) {
+                nextPullReps = bestReps;
+                nextPullLevel = round1(calc.level);
+                axisUpgraded = true;
+                gainReasons.push(`턱걸이 기준축 갱신 (${bestReps}회)`);
+              }
+            }
+          } else if (axis === 'bench') {
+            let bestSet = validCompletedSets[0];
+            let bestE1rm = calculateEpley1RM(bestSet.weight, bestSet.reps);
+            for (const st of validCompletedSets) {
+              const e1 = calculateEpley1RM(st.weight, st.reps);
+              if (e1 > bestE1rm) {
+                bestE1rm = e1;
+                bestSet = st;
+              }
+            }
+            if (bestE1rm > currentBenchE1rm) {
+              const calc = calculateBenchLevel(profile.bodyWeightKg, bestE1rm);
+              if (calc.level > nextBenchLevel) {
+                nextBenchWeight = bestSet.weight;
+                nextBenchReps = bestSet.reps;
+                nextBenchLevel = round1(calc.level);
+                axisUpgraded = true;
+                gainReasons.push(`벤치 기준축 e1RM 갱신 (${round1(bestE1rm)}kg)`);
+              }
+            }
+          } else if (axis === 'squat' || axis === 'leg_press') {
+            let bestSet = validCompletedSets[0];
+            let bestE1rm = calculateEpley1RM(bestSet.weight, bestSet.reps);
+            for (const st of validCompletedSets) {
+              const e1 = calculateEpley1RM(st.weight, st.reps);
+              if (e1 > bestE1rm) {
+                bestE1rm = e1;
+                bestSet = st;
+              }
+            }
+            const calc = calculateLowerLevel(profile.bodyWeightKg, bestE1rm, axis);
+            if (calc.level > nextLowerLevel) {
+              nextLowerExercise = axis;
+              nextLowerWeight = bestSet.weight;
+              nextLowerReps = bestSet.reps;
+              nextLowerLevel = round1(calc.level);
+              axisUpgraded = true;
+              gainReasons.push(
+                `${axis === 'squat' ? '스쿼트' : '레그프레스'} 하체 기준축 갱신 (${round1(bestE1rm)}kg)`
+              );
+            }
+          }
+
+          // General machine/isolation (or non-PR exercise) double progressive overload check -> up to +0.15 Lv per session
+          if (!axisUpgraded && sessionBonusXp < SESSION_MAX_BONUS_XP) {
+            const prev = getPreviousExercisePerformance(
+              state.sessions,
+              ex.exerciseId,
+              ex.exerciseName,
+              session.id
+            );
+
+            const beatPrevious = prev
+              ? validCompletedSets.some(
+                  (st) =>
+                    st.weight > prev.topSet.weight ||
+                    (st.weight === prev.topSet.weight && st.reps > prev.topSet.reps) ||
+                    calculateEpley1RM(st.weight, st.reps) >
+                      calculateEpley1RM(prev.topSet.weight, prev.topSet.reps)
+                )
+              : validCompletedSets.some((st) => st.reps > 0);
+
+            if (beatPrevious) {
+              const add = Math.min(EXERCISE_PR_BONUS_XP, SESSION_MAX_BONUS_XP - sessionBonusXp);
+              sessionBonusXp = round2(sessionBonusXp + add);
+              if (gainReasons.length < 4) {
+                gainReasons.push(`${ex.exerciseName} 과부하 (+${add.toFixed(2)} Lv)`);
+              }
+            }
+          }
+        }
+
+        const nextBonusXp = round2(profile.bonusXp + sessionBonusXp);
+        const rawComposite = computeCompositeLevel(
+          nextPullLevel,
+          nextBenchLevel,
+          nextLowerLevel,
+          nextBonusXp
+        );
+
+        const nextTotalLevel = profile.deloadProtectionMode
+          ? Math.max(profile.totalLevel, rawComposite)
+          : rawComposite;
+        const nextPeakLevel = Math.max(profile.peakLevel, nextTotalLevel);
+        const earnedLevelXp = round2(Math.max(0, nextTotalLevel - profile.totalLevel));
+        const prescription = getWeeklyVolumePrescription(nextTotalLevel);
+
+        set((prev) => ({
+          sessions: prev.sessions.map((s) =>
             s.id === sessionId
-              ? { ...s, status: 'completed', completedAt: new Date().toISOString() }
+              ? {
+                  ...s,
+                  status: 'completed',
+                  completedAt: nowIso,
+                  earnedLevelXp,
+                  levelAfterSession: nextTotalLevel,
+                  levelGainReasons: gainReasons,
+                }
               : s
           ),
-          activeSessionId: state.activeSessionId === sessionId ? null : state.activeSessionId,
+          activeSessionId: prev.activeSessionId === sessionId ? null : prev.activeSessionId,
           restTimer: initialRestTimer,
-        })),
+          userProfile: {
+            ...prev.userProfile,
+            pullupMaxReps: nextPullReps,
+            pullLevel: nextPullLevel,
+            benchWeightKg: nextBenchWeight,
+            benchReps: nextBenchReps,
+            benchLevel: nextBenchLevel,
+            lowerExercise: nextLowerExercise,
+            lowerWeightKg: nextLowerWeight,
+            lowerReps: nextLowerReps,
+            lowerLevel: nextLowerLevel,
+            bonusXp: nextBonusXp,
+            totalLevel: nextTotalLevel,
+            peakLevel: nextPeakLevel,
+            prescribedWeeklySets: { min: prescription.minSets, max: prescription.maxSets },
+            lastLevelGain:
+              earnedLevelXp > 0
+                ? { delta: earnedLevelXp, reasons: gainReasons, at: nowIso }
+                : prev.userProfile.lastLevelGain,
+          },
+        }));
+      },
 
       reopenSession: (sessionId) =>
         set((state) => ({
@@ -851,11 +1194,17 @@ export const useWorkoutStore = create<WorkoutStoreState>()(
           const updatedWeeks = state.weeks.map((w) =>
             w.id === state.currentWeekId && !w.endedAt ? { ...w, endedAt: now } : w
           );
+          const preset = getProgramPresetById(state.activePresetId);
+          const maxCycleWeek = preset?.cycleWeeks?.length ?? 0;
+          const nextCycleWeek =
+            maxCycleWeek > 0 ? (state.programCycleWeek % maxCycleWeek) + 1 : state.programCycleWeek;
+
           return {
             weeks: [newWeek, ...updatedWeeks],
             currentWeekId: newWeek.id,
             selectedDashboardWeekId: newWeek.id,
             activeSessionId: null,
+            programCycleWeek: nextCycleWeek,
           };
         }),
 
@@ -897,7 +1246,7 @@ export const useWorkoutStore = create<WorkoutStoreState>()(
         const state = get();
         const payload = {
           app: 'HyperTrack',
-          version: 1,
+          version: 2,
           exportedAt: new Date().toISOString(),
           data: {
             routines: state.routines,
@@ -906,6 +1255,11 @@ export const useWorkoutStore = create<WorkoutStoreState>()(
             sessions: state.sessions,
             soundEnabled: state.soundEnabled,
             vibrationEnabled: state.vibrationEnabled,
+            userProfile: state.userProfile,
+            splitMode: state.splitMode,
+            activePresetId: state.activePresetId,
+            programCycleWeek: state.programCycleWeek,
+            trainingMaxes: state.trainingMaxes,
           },
         };
         return JSON.stringify(payload, null, 2);
@@ -923,6 +1277,7 @@ export const useWorkoutStore = create<WorkoutStoreState>()(
             data.weeks[0]?.id ??
             initialWeekId;
 
+          const current = get();
           set({
             routines: data.routines,
             weeks: data.weeks.length > 0 ? data.weeks : [initialWeek],
@@ -934,6 +1289,18 @@ export const useWorkoutStore = create<WorkoutStoreState>()(
             soundEnabled: typeof data.soundEnabled === 'boolean' ? data.soundEnabled : true,
             vibrationEnabled:
               typeof data.vibrationEnabled === 'boolean' ? data.vibrationEnabled : true,
+            userProfile: data.userProfile
+              ? { ...createInitialUserProfile(), ...data.userProfile }
+              : current.userProfile,
+            splitMode: data.splitMode ?? current.splitMode,
+            activePresetId: data.activePresetId ?? current.activePresetId,
+            programCycleWeek:
+              typeof data.programCycleWeek === 'number'
+                ? data.programCycleWeek
+                : current.programCycleWeek,
+            trainingMaxes: data.trainingMaxes
+              ? { ...DEFAULT_TRAINING_MAXES, ...data.trainingMaxes }
+              : current.trainingMaxes,
           });
           return { ok: true };
         } catch {
@@ -970,6 +1337,11 @@ export const useWorkoutStore = create<WorkoutStoreState>()(
         restTimer: state.restTimer,
         soundEnabled: state.soundEnabled,
         vibrationEnabled: state.vibrationEnabled,
+        userProfile: state.userProfile,
+        splitMode: state.splitMode,
+        activePresetId: state.activePresetId,
+        programCycleWeek: state.programCycleWeek,
+        trainingMaxes: state.trainingMaxes,
       }),
     }
   )

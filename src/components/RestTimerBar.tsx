@@ -62,7 +62,7 @@ export function RestTimerBar() {
   const catRule = EXERCISE_CATEGORY_RULES[restTimer.category];
 
   return (
-    <div className="sticky top-0 z-40 safe-top bg-zinc-950/95 backdrop-blur-md border-b border-emerald-500/30 shadow-lg shadow-black/50">
+    <div className="bg-slate-950 border-b border-emerald-500/35 shadow-lg shadow-black/50">
       <div className="max-w-md mx-auto px-3.5 py-2.5">
         <div className="flex items-center justify-between gap-2">
           <div className="min-w-0 flex items-center gap-2">

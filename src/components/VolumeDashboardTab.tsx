@@ -21,6 +21,7 @@ import {
 } from '../constants/hypertrophyRules';
 import { ScienceInfoButton } from './ScienceInfoButton';
 import { AutoregulationGateCard } from './AutoregulationGateCard';
+import { getWeeklyVolumePrescription, getWuxiaRankInfo } from '../constants/levelSystem';
 
 function formatDateKr(iso: string): string {
   const d = new Date(iso);
@@ -36,9 +37,13 @@ export function VolumeDashboardTab() {
   const currentWeekId = useWorkoutStore((s) => s.currentWeekId);
   const selectedDashboardWeekId = useWorkoutStore((s) => s.selectedDashboardWeekId);
   const sessions = useWorkoutStore((s) => s.sessions);
+  const userProfile = useWorkoutStore((s) => s.userProfile);
   const startNewWeek = useWorkoutStore((s) => s.startNewWeek);
   const setSelectedDashboardWeekId = useWorkoutStore((s) => s.setSelectedDashboardWeekId);
   const deleteSession = useWorkoutStore((s) => s.deleteSession);
+
+  const prescription = getWeeklyVolumePrescription(userProfile.totalLevel);
+  const rank = getWuxiaRankInfo(userProfile.totalLevel);
 
   const [regionFilter, setRegionFilter] = useState<'all' | 'upper' | 'lower'>('all');
   const [expandedSessionId, setExpandedSessionId] = useState<string | null>(null);
@@ -293,6 +298,25 @@ export function VolumeDashboardTab() {
               {stats.mavCount}
               <span className="text-xs font-medium text-zinc-500">/{MUSCLE_GROUP_ORDER.length}</span>
             </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Personalized Level-Based Weekly Volume Prescription Banner */}
+      <div className="rounded-2xl border border-slate-800 bg-slate-900/75 p-3 flex items-center justify-between gap-2">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className={`rounded-md px-1.5 py-0.5 text-[10px] font-extrabold tabular-nums ${rank.pillClass}`}>
+              Lv.{userProfile.totalLevel.toFixed(1)}
+            </span>
+            <span className="text-xs font-bold text-slate-100">{rank.title} 맞춤 주간 볼륨</span>
+          </div>
+          <p className="mt-1 text-[11px] text-slate-400 leading-snug">{prescription.guidance}</p>
+        </div>
+        <div className="shrink-0 rounded-xl border border-emerald-500/30 bg-emerald-500/15 px-2.5 py-1.5 text-center">
+          <div className="text-[9px] font-semibold text-emerald-300">부위별 목표</div>
+          <div className="text-xs font-extrabold tabular-nums text-emerald-200">
+            {prescription.rangeLabel}
           </div>
         </div>
       </div>

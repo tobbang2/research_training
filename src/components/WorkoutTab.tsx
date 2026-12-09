@@ -1,39 +1,66 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import {
+  AlertTriangle,
+  BookMarked,
+  Building2,
   Check,
+  CheckCircle2,
   ChevronLeft,
   Clock,
   Dumbbell,
   Flame,
   History,
   Minus,
+  Pencil,
   Play,
   Plus,
+  Repeat,
+  Sparkles,
   Trash2,
-  CheckCircle2,
-  AlertTriangle,
+  X,
 } from 'lucide-react';
 import {
-  useWorkoutStore,
+  getNextCyclicRoutineId,
   getPreviousExercisePerformance,
+  useWorkoutStore,
   type ExerciseLog,
   type SetLog,
+  type TrainingMaxMap,
 } from '../store/useWorkoutStore';
 import {
   EXERCISE_CATEGORY_RULES,
+  FRACTIONAL_SET_WEIGHTS,
   MUSCLE_VOLUME_LANDMARKS,
+  SESSION_VOLUME_CAP,
   evaluateRir,
+  type MuscleGroupId,
 } from '../constants/hypertrophyRules';
+import {
+  SPLIT_MODE_META,
+  getProgramPresetById,
+  type SplitMode,
+} from '../constants/programPresets';
 import { formatSeconds, unlockAudioContext } from '../utils/audioAlert';
 import { ScienceInfoButton } from './ScienceInfoButton';
+import { ProgramPresetModal } from './ProgramPresetModal';
 
 function formatShortDate(iso: string): string {
   const d = new Date(iso);
   return `${d.getMonth() + 1}/${d.getDate()}`;
 }
 
-function RirBadge({ category, rir }: { category: ExerciseLog['category']; rir: number }) {
-  const fb = evaluateRir(category, rir);
+function RirBadge({
+  category,
+  rir,
+  minRir,
+  maxRir,
+}: {
+  category: ExerciseLog['category'];
+  rir: number;
+  minRir?: number;
+  maxRir?: number;
+}) {
+  const fb = evaluateRir(category, rir, minRir, maxRir);
   const styles = {
     optimal: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30',
     too_hard: 'bg-rose-500/15 text-rose-300 border-rose-500/35',
@@ -56,6 +83,9 @@ interface SetRowProps {
   index: number;
   setLog: SetLog;
   category: ExerciseLog['category'];
+  minRir?: number;
+  maxRir?: number;
+  tmPercentage?: number;
   canDelete: boolean;
   onUpdate: (patch: Partial<Pick<SetLog, 'weight' | 'reps' | 'rir'>>) => void;
   onToggleComplete: () => void;
@@ -66,6 +96,9 @@ function SetRow({
   index,
   setLog,
   category,
+  minRir,
+  maxRir,
+  tmPercentage,
   canDelete,
   onUpdate,
   onToggleComplete,
@@ -94,9 +127,9 @@ function SetRow({
           : 'border-zinc-800/90 bg-zinc-900/70'
       }`}
     >
-      {/* Top row: Set # + RIR Feedback + Delete + Complete */}
+      {/* Top row: Set # + TM % + RIR Feedback + Delete + Complete */}
       <div className="flex items-center justify-between gap-2 mb-2">
-        <div className="flex items-center gap-2 min-w-0">
+        <div className="flex items-center gap-1.5 min-w-0">
           <span
             className={`inline-flex h-6 min-w-[24px] items-center justify-center rounded-lg px-1.5 text-xs font-bold tabular-nums ${
               setLog.completed
@@ -106,7 +139,12 @@ function SetRow({
           >
             {index + 1}
           </span>
-          <RirBadge category={category} rir={setLog.rir} />
+          {tmPercentage && (
+            <span className="rounded-md bg-amber-500/15 border border-amber-500/30 px-1.5 py-0.5 text-[10px] font-bold tabular-nums text-amber-300">
+              TM {Math.round(tmPercentage * 100)}%
+            </span>
+          )}
+          <RirBadge category={category} rir={setLog.rir} minRir={minRir} maxRir={maxRir} />
         </div>
 
         <div className="flex items-center gap-1.5">
@@ -252,29 +290,77 @@ function SetRow({
   );
 }
 
+const SPLIT_MODES: SplitMode[] = ['loop_2', 'loop_3', 'split_4', 'free'];
+
+const TM_LABELS: Array<{ key: keyof TrainingMaxMap; label: string }> = [
+  { key: 'squat', label: '스쿼트 TM' },
+  { key: 'bench', label: '벤치 TM' },
+  { key: 'deadlift', label: '데드 TM' },
+  { key: 'ohp', label: 'OHP TM' },
+];
+
 export function WorkoutTab() {
   const routines = useWorkoutStore((s) => s.routines);
   const weeks = useWorkoutStore((s) => s.weeks);
   const currentWeekId = useWorkoutStore((s) => s.currentWeekId);
   const sessions = useWorkoutStore((s) => s.sessions);
   const activeSessionId = useWorkoutStore((s) => s.activeSessionId);
+  const splitMode = useWorkoutStore((s) => s.splitMode);
+  const activePresetId = useWorkoutStore((s) => s.activePresetId);
+  const programCycleWeek = useWorkoutStore((s) => s.programCycleWeek);
+  const trainingMaxes = useWorkoutStore((s) => s.trainingMaxes);
+  const userProfile = useWorkoutStore((s) => s.userProfile);
 
   const startSession = useWorkoutStore((s) => s.startSession);
   const setActiveSession = useWorkoutStore((s) => s.setActiveSession);
+  const toggleOtherGymMachine = useWorkoutStore((s) => s.toggleOtherGymMachine);
   const updateSet = useWorkoutStore((s) => s.updateSet);
   const toggleSetComplete = useWorkoutStore((s) => s.toggleSetComplete);
   const addSetToExercise = useWorkoutStore((s) => s.addSetToExercise);
   const removeSetFromExercise = useWorkoutStore((s) => s.removeSetFromExercise);
   const finishSession = useWorkoutStore((s) => s.finishSession);
   const reopenSession = useWorkoutStore((s) => s.reopenSession);
+  const setSplitMode = useWorkoutStore((s) => s.setSplitMode);
+  const renameRoutineDay = useWorkoutStore((s) => s.renameRoutineDay);
+  const setProgramCycleWeek = useWorkoutStore((s) => s.setProgramCycleWeek);
+  const updateTrainingMax = useWorkoutStore((s) => s.updateTrainingMax);
+
+  const [presetModalOpen, setPresetModalOpen] = useState(false);
+  const [editingRoutineId, setEditingRoutineId] = useState<string | null>(null);
+  const [editingName, setEditingName] = useState('');
+  const [dismissedGainAt, setDismissedGainAt] = useState<string | null>(null);
 
   const currentWeek = weeks.find((w) => w.id === currentWeekId) ?? weeks[0];
   const activeSession = sessions.find((s) => s.id === activeSessionId) ?? null;
+  const activePreset = getProgramPresetById(activePresetId);
 
   const weekSessions = useMemo(
     () => sessions.filter((s) => s.weekId === currentWeekId),
     [sessions, currentWeekId]
   );
+
+  const nextCyclicId = useMemo(
+    () => getNextCyclicRoutineId(routines, sessions, splitMode),
+    [routines, sessions, splitMode]
+  );
+
+  // Live fractional set counter per muscle for active session (junk-volume >11 warning)
+  const activeSessionMuscleSets = useMemo(() => {
+    const map: Partial<Record<MuscleGroupId, number>> = {};
+    if (!activeSession) return map;
+    for (const ex of activeSession.exercises) {
+      const count = ex.sets.filter(
+        (st) => st.completed && st.rir <= FRACTIONAL_SET_WEIGHTS.MAX_EFFECTIVE_RIR
+      ).length;
+      if (count === 0) continue;
+      map[ex.primaryMuscle] = (map[ex.primaryMuscle] ?? 0) + count * FRACTIONAL_SET_WEIGHTS.PRIMARY;
+      const secs = new Set(ex.secondaryMuscles.filter((m) => m !== ex.primaryMuscle));
+      for (const sec of secs) {
+        map[sec] = (map[sec] ?? 0) + count * FRACTIONAL_SET_WEIGHTS.SECONDARY;
+      }
+    }
+    return map;
+  }, [activeSession]);
 
   // Active Workout Logger View
   if (activeSession) {
@@ -286,8 +372,8 @@ export function WorkoutTab() {
 
     return (
       <div className="space-y-4 pb-6">
-        {/* Session Sticky Header */}
-        <div className="flex items-center justify-between gap-2 rounded-2xl border border-zinc-800 bg-zinc-900/90 p-3">
+        {/* Session Header */}
+        <div className="flex items-center justify-between gap-2 rounded-2xl border border-zinc-800 bg-zinc-900 p-3">
           <div className="flex items-center gap-2 min-w-0">
             <button
               type="button"
@@ -307,7 +393,9 @@ export function WorkoutTab() {
                 </span>
               </div>
               <div className="flex items-center gap-0.5 text-xs text-zinc-400 tabular-nums">
-                <span>세션 세트 수: 완료 {completedSets} / {totalSets} 세트</span>
+                <span>
+                  세션 세트 수: 완료 {completedSets} / {totalSets} 세트
+                </span>
                 <ScienceInfoButton guideKey="sessionVolumeCap" />
               </div>
             </div>
@@ -341,11 +429,19 @@ export function WorkoutTab() {
               exercise.exerciseName,
               activeSession.id
             );
+            const rirMin = exercise.targetRirMin ?? rule.recommendedRirMin;
+            const rirMax = exercise.targetRirMax ?? rule.recommendedRirMax;
+            const currentPrimarySets = activeSessionMuscleSets[exercise.primaryMuscle] ?? 0;
+            const isJunkZone = currentPrimarySets > SESSION_VOLUME_CAP.HARD_CAP;
 
             return (
               <section
                 key={exercise.exerciseId}
-                className="rounded-3xl border border-zinc-800/90 bg-zinc-900/50 p-3.5 shadow-sm"
+                className={`rounded-3xl border p-3.5 shadow-sm transition ${
+                  exercise.isOtherGymMachine
+                    ? 'border-amber-500/40 bg-amber-950/10'
+                    : 'border-zinc-800/90 bg-zinc-900/50'
+                }`}
               >
                 {/* Exercise Header */}
                 <div className="flex items-start justify-between gap-2">
@@ -354,6 +450,11 @@ export function WorkoutTab() {
                       <span className="text-[11px] font-bold text-zinc-500 tabular-nums">
                         #{exIdx + 1}
                       </span>
+                      {exercise.tierLabel && (
+                        <span className="rounded-md bg-amber-500/15 border border-amber-500/30 px-1.5 py-0.5 text-[10px] font-bold text-amber-300">
+                          {exercise.tierLabel}
+                        </span>
+                      )}
                       <span
                         className={`rounded-md px-1.5 py-0.5 text-[10px] font-semibold ${
                           exercise.category === 'axial_compound'
@@ -390,12 +491,43 @@ export function WorkoutTab() {
                     <div className="mt-1 flex items-center justify-end gap-0.5 text-[10px] text-zinc-400">
                       <span>목표 {exercise.targetRepRange}회</span>
                       <span className="rounded bg-zinc-800/80 px-1.5 py-0.5 font-semibold text-zinc-300">
-                        권장 {rule.recommendedRirMin}–{rule.recommendedRirMax} RIR
+                        권장 {rirMin}–{rirMax} RIR
                       </span>
                       <ScienceInfoButton guideKey="proximityToFailure" />
                     </div>
                   </div>
                 </div>
+
+                {/* Other-Gym Equipment Toggle Row */}
+                <div className="mt-2 flex items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => toggleOtherGymMachine(activeSession.id, exercise.exerciseId)}
+                    aria-pressed={Boolean(exercise.isOtherGymMachine)}
+                    className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold transition active:scale-95 ${
+                      exercise.isOtherGymMachine
+                        ? 'border-amber-400/50 bg-amber-500/20 text-amber-200'
+                        : 'border-zinc-800 bg-zinc-950 text-zinc-400 hover:text-zinc-200'
+                    }`}
+                  >
+                    <Building2 className="h-3 w-3" />
+                    타 센터 기구
+                    {exercise.isOtherGymMachine && <span className="text-[10px] font-bold">ON</span>}
+                  </button>
+
+                  {isJunkZone && (
+                    <span className="inline-flex items-center gap-1 rounded-lg border border-rose-500/35 bg-rose-500/10 px-2 py-1 text-[10px] font-semibold text-rose-300">
+                      <AlertTriangle className="h-3 w-3 shrink-0" />
+                      {primaryInfo.shortKo} 11세트 초과 · XP 미반영
+                    </span>
+                  )}
+                </div>
+
+                {exercise.isOtherGymMachine && (
+                  <p className="mt-1.5 rounded-lg border border-amber-500/25 bg-amber-500/10 px-2.5 py-1.5 text-[11px] text-amber-200 leading-snug">
+                    타 센터 기구 보호 활성: 주력 헬스장의 최고 기록·직전 비교 기록을 덮어쓰지 않고 주간 볼륨과 세션 완주 경험치만 반영합니다.
+                  </p>
+                )}
 
                 {exercise.note && (
                   <p className="mt-1.5 text-[11px] text-zinc-400">{exercise.note}</p>
@@ -406,7 +538,7 @@ export function WorkoutTab() {
                   <div className="flex items-center gap-1.5 text-[11px] font-semibold text-zinc-400">
                     <History className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
                     {prev ? (
-                      <span>직전 세션 ({formatShortDate(prev.sessionDate)})</span>
+                      <span>주력 센터 직전 세션 ({formatShortDate(prev.sessionDate)})</span>
                     ) : (
                       <span>직전 기록 없음 · 기준 중량 설정</span>
                     )}
@@ -433,6 +565,9 @@ export function WorkoutTab() {
                       index={sIdx}
                       setLog={setLog}
                       category={exercise.category}
+                      minRir={exercise.targetRirMin}
+                      maxRir={exercise.targetRirMax}
+                      tmPercentage={exercise.tmPercentages?.[sIdx]}
                       canDelete={exercise.sets.length > 1}
                       onUpdate={(patch) =>
                         updateSet(activeSession.id, exercise.exerciseId, setLog.id, patch)
@@ -468,45 +603,203 @@ export function WorkoutTab() {
           className="flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-emerald-500 text-sm font-bold text-zinc-950 shadow-lg shadow-emerald-500/20 active:scale-[0.99] transition"
         >
           <CheckCircle2 className="h-5 w-5" />
-          세션 완료 및 저장 ({completedSets}/{totalSets} 세트)
+          세션 완료 및 경험치 반영 ({completedSets}/{totalSets} 세트)
         </button>
       </div>
     );
   }
 
   // Routine Selection Home View
+  const showLastGain =
+    userProfile.lastLevelGain &&
+    userProfile.lastLevelGain.delta > 0 &&
+    dismissedGainAt !== userProfile.lastLevelGain.at;
+
+  const activeCycleWeekInfo = activePreset?.cycleWeeks?.find(
+    (w) => w.week === programCycleWeek
+  );
+
   return (
     <div className="space-y-4 pb-4">
+      {/* Recent Level-Up Toast Banner */}
+      {showLastGain && userProfile.lastLevelGain && (
+        <div className="rounded-2xl border border-emerald-500/40 bg-emerald-950/25 p-3 flex items-start justify-between gap-2">
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5 text-xs font-extrabold text-emerald-300">
+              <Sparkles className="h-3.5 w-3.5 shrink-0" />
+              최근 세션 레벨업 +{userProfile.lastLevelGain.delta.toFixed(2)} Lv 달성!
+            </div>
+            {userProfile.lastLevelGain.reasons.length > 0 && (
+              <p className="mt-0.5 text-[11px] text-emerald-200/80">
+                {userProfile.lastLevelGain.reasons.join(' · ')}
+              </p>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={() => setDismissedGainAt(userProfile.lastLevelGain?.at ?? null)}
+            aria-label="레벨업 배너 닫기"
+            className="text-emerald-400/70 hover:text-emerald-200"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
+
       {/* Header Banner */}
-      <div className="rounded-3xl border border-zinc-800/90 bg-gradient-to-br from-zinc-900 via-zinc-900 to-emerald-950/30 p-4">
-        <div className="flex items-center justify-between">
-          <div>
-            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-400">
-              <Flame className="h-3 w-3" />
-              {currentWeek?.label} 진행 중
-            </span>
-            <h1 className="mt-1.5 text-xl font-bold tracking-tight text-zinc-50">
-              상·하체 4분할 트레이닝
+      <div className="rounded-3xl border border-slate-800/90 bg-gradient-to-br from-slate-900 via-slate-900 to-emerald-950/30 p-4">
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-400">
+                <Flame className="h-3 w-3" />
+                {currentWeek?.label} 진행 중
+              </span>
+              <span className="rounded-full bg-slate-800 px-2 py-0.5 text-[10px] font-semibold text-slate-300">
+                {SPLIT_MODE_META[splitMode].shortLabel}
+              </span>
+            </div>
+            <h1 className="mt-1.5 text-lg font-bold tracking-tight text-zinc-50 leading-snug">
+              {activePreset?.name ?? '상·하체 트레이닝'}
             </h1>
             <p className="mt-0.5 text-xs text-zinc-400">
-              부위당 주 2회 · 세션당 11세트 이하 고효율 분배
+              {activePreset?.rirProfileLabel ?? '다관절 1–2 RIR · 고립 0–1 RIR'} · 주간 권장{' '}
+              {userProfile.prescribedWeeklySets.min}–{userProfile.prescribedWeeklySets.max}세트
             </p>
-            <div className="mt-2 flex flex-wrap gap-1.5">
-              <ScienceInfoButton guideKey="sessionVolumeCap" label="세션 11세트 상한" compact />
-              <ScienceInfoButton guideKey="proximityToFailure" label="RIR 가이드" compact />
-            </div>
           </div>
-          <div className="text-right">
+          <div className="text-right shrink-0">
             <div className="text-2xl font-extrabold tabular-nums text-emerald-400">
               {weekSessions.filter((s) => s.status === 'completed').length}
-              <span className="text-sm font-medium text-zinc-500">/4</span>
+              <span className="text-sm font-medium text-zinc-500">/{routines.length}</span>
             </div>
             <div className="text-[11px] text-zinc-400">이번 주 완료</div>
           </div>
         </div>
+
+        {/* Warning Badge (GVT 10x10 / PHAT) */}
+        {activePreset?.warningBadge && (
+          <div className="mt-3 rounded-xl border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-200">
+            <div className="flex items-center gap-1.5 font-bold text-amber-300">
+              <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+              {activePreset.warningBadge}
+            </div>
+            {activePreset.warningDetail && (
+              <p className="mt-1 text-[10px] text-amber-200/85 leading-relaxed">
+                {activePreset.warningDetail}
+              </p>
+            )}
+          </div>
+        )}
+
+        {/* Quick Actions: Science Guides + Preset Picker */}
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap gap-1.5">
+            <ScienceInfoButton guideKey="sessionVolumeCap" label="세션 11세트 상한" compact />
+            <ScienceInfoButton guideKey="proximityToFailure" label="RIR 가이드" compact />
+          </div>
+          <button
+            type="button"
+            onClick={() => setPresetModalOpen(true)}
+            className="inline-flex items-center gap-1 rounded-xl border border-emerald-500/35 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-bold text-emerald-300 active:scale-95"
+          >
+            <BookMarked className="h-3 w-3" />
+            12종 프리셋
+          </button>
+        </div>
       </div>
 
-      {/* 4-Split Routine Cards */}
+      {/* Quick Split Mode Switcher */}
+      <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-2.5">
+        <div className="flex items-center justify-between px-1 mb-1.5">
+          <span className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-300">
+            <Repeat className="h-3 w-3 text-emerald-400" />
+            순환 모드
+          </span>
+          <span className="text-[10px] text-slate-400">
+            {splitMode === 'free' ? '자유 선택' : '오늘 순서에 [NEXT] 자동 표시'}
+          </span>
+        </div>
+        <div className="grid grid-cols-4 gap-1 rounded-xl bg-slate-950 p-1 border border-slate-800">
+          {SPLIT_MODES.map((mode) => (
+            <button
+              key={mode}
+              type="button"
+              onClick={() => setSplitMode(mode)}
+              className={`h-8 rounded-lg text-[11px] font-bold transition ${
+                splitMode === mode
+                  ? 'bg-emerald-500 text-slate-950'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              {SPLIT_MODE_META[mode].shortLabel}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Periodization Week & Training Max Panel (5/3/1, nSuns, Candito 6-Week) */}
+      {activePreset?.usesTrainingMax && (
+        <div className="rounded-2xl border border-amber-500/30 bg-amber-950/15 p-3 space-y-2.5">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-bold text-amber-300">
+              Training Max (e1RM × 90%) 자동 중량 계산
+            </span>
+            {activeCycleWeekInfo && (
+              <span className="rounded-md bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-bold text-amber-200">
+                {activeCycleWeekInfo.label}
+              </span>
+            )}
+          </div>
+
+          {activePreset.cycleWeeks && (
+            <div className="space-y-1.5">
+              <div className="flex gap-1 overflow-x-auto pb-0.5">
+                {activePreset.cycleWeeks.map((cw) => (
+                  <button
+                    key={cw.week}
+                    type="button"
+                    onClick={() => setProgramCycleWeek(cw.week)}
+                    className={`shrink-0 rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
+                      programCycleWeek === cw.week
+                        ? 'bg-amber-500 text-slate-950'
+                        : 'border border-slate-800 bg-slate-950 text-slate-300'
+                    }`}
+                  >
+                    {cw.week}주차{cw.isDeload ? '(디로드)' : ''}
+                  </button>
+                ))}
+              </div>
+              {activeCycleWeekInfo && (
+                <p className="text-[11px] text-amber-100/90">{activeCycleWeekInfo.summary}</p>
+              )}
+            </div>
+          )}
+
+          <div className="grid grid-cols-4 gap-1.5">
+            {TM_LABELS.map(({ key, label }) => (
+              <div
+                key={key}
+                className="rounded-xl border border-slate-800 bg-slate-950 p-1.5 text-center"
+              >
+                <div className="text-[9px] font-semibold text-slate-400">{label}</div>
+                <input
+                  type="number"
+                  inputMode="decimal"
+                  step="2.5"
+                  value={trainingMaxes[key] || ''}
+                  onChange={(e) =>
+                    updateTrainingMax(key, parseFloat(e.target.value) || 0)
+                  }
+                  aria-label={`${label} kg`}
+                  className="mt-0.5 w-full bg-transparent text-center text-xs font-extrabold tabular-nums text-amber-300 focus:outline-none"
+                />
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Routine Cards */}
       <div className="space-y-3">
         {routines.map((routine) => {
           const totalSets = routine.exercises.reduce((sum, ex) => sum + ex.targetSets, 0);
@@ -516,6 +809,8 @@ export function WorkoutTab() {
           const completedSession = weekSessions.find(
             (s) => s.routineDayId === routine.id && s.status === 'completed'
           );
+          const isNext = nextCyclicId === routine.id;
+          const isEditing = editingRoutineId === routine.id;
 
           const primaryMuscles = Array.from(
             new Set(routine.exercises.map((e) => MUSCLE_VOLUME_LANDMARKS[e.primaryMuscle].shortKo))
@@ -526,26 +821,84 @@ export function WorkoutTab() {
               key={routine.id}
               className={`rounded-3xl border p-4 transition ${
                 inProgressSession
-                  ? 'border-emerald-500/50 bg-emerald-950/15'
+                  ? 'border-emerald-500/60 bg-emerald-950/20'
+                  : isNext
+                  ? 'border-emerald-500/45 bg-slate-900/90 ring-1 ring-emerald-500/20'
                   : 'border-zinc-800/90 bg-zinc-900/60'
               }`}
             >
               <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <h2 className="text-base font-bold text-zinc-50">{routine.name}</h2>
-                    <span className="text-xs text-zinc-500">{routine.recommendedDay}</span>
-                    {inProgressSession && (
-                      <span className="rounded-md bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-bold text-emerald-300">
-                        진행 중
-                      </span>
-                    )}
-                    {!inProgressSession && completedSession && (
-                      <span className="rounded-md bg-zinc-800 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-400">
-                        이번 주 완료
-                      </span>
-                    )}
-                  </div>
+                <div className="min-w-0 flex-1">
+                  {isEditing ? (
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="text"
+                        autoFocus
+                        value={editingName}
+                        onChange={(e) => setEditingName(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' && editingName.trim()) {
+                            renameRoutineDay(routine.id, editingName.trim());
+                            setEditingRoutineId(null);
+                          }
+                          if (e.key === 'Escape') setEditingRoutineId(null);
+                        }}
+                        aria-label="루틴 이름 인라인 편집"
+                        className="h-8 flex-1 rounded-lg border border-emerald-500 bg-slate-950 px-2 text-sm font-bold text-slate-50 focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (editingName.trim()) {
+                            renameRoutineDay(routine.id, editingName.trim());
+                          }
+                          setEditingRoutineId(null);
+                        }}
+                        aria-label="저장"
+                        className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-500 text-slate-950"
+                      >
+                        <Check className="h-4 w-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setEditingRoutineId(null)}
+                        aria-label="취소"
+                        className="flex h-8 w-8 items-center justify-center rounded-lg bg-slate-800 text-slate-300"
+                      >
+                        <X className="h-4 w-4" />
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <h2 className="text-base font-bold text-zinc-50">{routine.name}</h2>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingRoutineId(routine.id);
+                          setEditingName(routine.name);
+                        }}
+                        aria-label={`${routine.name} 이름 수정`}
+                        className="flex h-6 w-6 items-center justify-center rounded-md text-zinc-500 hover:bg-zinc-800 hover:text-zinc-200"
+                      >
+                        <Pencil className="h-3 w-3" />
+                      </button>
+                      {isNext && (
+                        <span className="rounded-md bg-emerald-500 px-1.5 py-0.5 text-[10px] font-extrabold text-slate-950 tracking-wide">
+                          NEXT
+                        </span>
+                      )}
+                      {inProgressSession && (
+                        <span className="rounded-md bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-bold text-emerald-300">
+                          진행 중
+                        </span>
+                      )}
+                      {!inProgressSession && completedSession && (
+                        <span className="rounded-md bg-zinc-800 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-400">
+                          이번 주 완료
+                        </span>
+                      )}
+                    </div>
+                  )}
                   <p className="mt-0.5 text-xs text-zinc-400">{routine.subtitle}</p>
                 </div>
 
@@ -560,7 +913,7 @@ export function WorkoutTab() {
                     }
                   }}
                   className={`flex h-11 shrink-0 items-center gap-1.5 rounded-2xl px-4 text-xs font-bold active:scale-95 transition ${
-                    inProgressSession
+                    inProgressSession || isNext
                       ? 'bg-emerald-500 text-zinc-950'
                       : 'bg-zinc-100 text-zinc-950 hover:bg-white'
                   }`}
@@ -588,7 +941,14 @@ export function WorkoutTab() {
               {completedSession && !inProgressSession && (
                 <div className="mt-2.5 flex items-center justify-between border-t border-zinc-800/80 pt-2 text-[11px] text-zinc-400">
                   <span>
-                    최근 완료: {formatShortDate(completedSession.completedAt || completedSession.startedAt)}
+                    최근 완료:{' '}
+                    {formatShortDate(completedSession.completedAt || completedSession.startedAt)}
+                    {typeof completedSession.earnedLevelXp === 'number' &&
+                      completedSession.earnedLevelXp > 0 && (
+                        <span className="ml-1.5 font-bold text-emerald-400">
+                          +{completedSession.earnedLevelXp.toFixed(2)} Lv
+                        </span>
+                      )}
                   </span>
                   <button
                     type="button"
@@ -603,6 +963,11 @@ export function WorkoutTab() {
           );
         })}
       </div>
+
+      <ProgramPresetModal
+        open={presetModalOpen}
+        onClose={() => setPresetModalOpen(false)}
+      />
     </div>
   );
 }

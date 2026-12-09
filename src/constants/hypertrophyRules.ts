@@ -304,8 +304,16 @@ export interface RirFeedback {
   detail: string;
 }
 
-export function evaluateRir(category: ExerciseCategory, actualRir: number): RirFeedback {
+export function evaluateRir(
+  category: ExerciseCategory,
+  actualRir: number,
+  overrideMin?: number,
+  overrideMax?: number
+): RirFeedback {
   const rule = EXERCISE_CATEGORY_RULES[category];
+  const minRir = overrideMin ?? rule.recommendedRirMin;
+  const maxRir = overrideMax ?? rule.recommendedRirMax;
+
   if (actualRir > FRACTIONAL_SET_WEIGHTS.MAX_EFFECTIVE_RIR) {
     return {
       status: 'non_effective',
@@ -313,23 +321,23 @@ export function evaluateRir(category: ExerciseCategory, actualRir: number): RirF
       detail: '유효 세트 기준(0–4 RIR) 미달 — 주간 볼륨 미합산',
     };
   }
-  if (actualRir < rule.recommendedRirMin) {
+  if (actualRir < minRir) {
     return {
       status: 'too_hard',
       label: '과피로 주의',
-      detail: `${rule.shortLabelKo} 권장 ${rule.recommendedRirMin}–${rule.recommendedRirMax} RIR 미만`,
+      detail: `권장 ${minRir}–${maxRir} RIR 미만`,
     };
   }
-  if (actualRir > rule.recommendedRirMax) {
+  if (actualRir > maxRir) {
     return {
       status: 'too_easy',
       label: '여유 과다',
-      detail: `${rule.shortLabelKo} 권장 ${rule.recommendedRirMin}–${rule.recommendedRirMax} RIR 초과`,
+      detail: `권장 ${minRir}–${maxRir} RIR 초과`,
     };
   }
   return {
     status: 'optimal',
     label: `최적 RIR`,
-    detail: `권장 ${rule.recommendedRirMin}–${rule.recommendedRirMax} RIR (${rule.recommendedRpeLabel})`,
+    detail: `권장 ${minRir}–${maxRir} RIR (${rule.recommendedRpeLabel})`,
   };
 }
