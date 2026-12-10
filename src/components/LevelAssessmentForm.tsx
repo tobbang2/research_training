@@ -25,6 +25,34 @@ interface LevelAssessmentFormProps {
   submitLabel?: string;
 }
 
+type AssessmentFieldKey =
+  | 'bodyWeightKg'
+  | 'pullupMaxReps'
+  | 'pullAddedWeightKg'
+  | 'latPulldownWeightKg'
+  | 'latPulldownReps'
+  | 'benchWeightKg'
+  | 'benchReps'
+  | 'lowerWeightKg'
+  | 'lowerReps';
+
+function sanitizeNumericInput(raw: string, allowDecimal: boolean): string {
+  if (raw === '') return '';
+  if (!allowDecimal) {
+    return raw.replace(/[^0-9]/g, '');
+  }
+  const cleaned = raw.replace(/[^0-9.]/g, '');
+  const firstDot = cleaned.indexOf('.');
+  if (firstDot === -1) return cleaned;
+  return cleaned.slice(0, firstDot + 1) + cleaned.slice(firstDot + 1).replace(/\./g, '');
+}
+
+function parseFieldNumber(value: string, fallback = 0): number {
+  if (value.trim() === '') return fallback;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : fallback;
+}
+
 export function LevelAssessmentForm({
   onSaved,
   submitLabel = '등급 확정 & 주간 볼륨 적용',
@@ -32,65 +60,90 @@ export function LevelAssessmentForm({
   const userProfile = useWorkoutStore((s) => s.userProfile);
   const saveOnboardingAssessment = useWorkoutStore((s) => s.saveOnboardingAssessment);
 
-  const [bodyWeightKg, setBodyWeightKg] = useState(userProfile.bodyWeightKg);
+  const [bodyWeightKg, setBodyWeightKg] = useState<string>(String(userProfile.bodyWeightKg));
   const [pullExercise, setPullExercise] = useState<PullBenchmarkType>(
     userProfile.pullExercise ?? 'pullup'
   );
-  const [pullupMaxReps, setPullupMaxReps] = useState(userProfile.pullupMaxReps);
-  const [pullAddedWeightKg, setPullAddedWeightKg] = useState(
-    userProfile.pullAddedWeightKg ?? 0
+  const [pullupMaxReps, setPullupMaxReps] = useState<string>(String(userProfile.pullupMaxReps));
+  const [pullAddedWeightKg, setPullAddedWeightKg] = useState<string>(
+    String(userProfile.pullAddedWeightKg ?? 0)
   );
-  const [latPulldownWeightKg, setLatPulldownWeightKg] = useState(
-    userProfile.latPulldownWeightKg ?? 55
+  const [latPulldownWeightKg, setLatPulldownWeightKg] = useState<string>(
+    String(userProfile.latPulldownWeightKg ?? 55)
   );
-  const [latPulldownReps, setLatPulldownReps] = useState(
-    userProfile.latPulldownReps ?? 10
+  const [latPulldownReps, setLatPulldownReps] = useState<string>(
+    String(userProfile.latPulldownReps ?? 10)
   );
 
   const [pushExercise, setPushExercise] = useState<PushBenchmarkType>(
     userProfile.pushExercise ?? 'barbell_bench'
   );
-  const [benchWeightKg, setBenchWeightKg] = useState(userProfile.benchWeightKg);
-  const [benchReps, setBenchReps] = useState(userProfile.benchReps);
+  const [benchWeightKg, setBenchWeightKg] = useState<string>(String(userProfile.benchWeightKg));
+  const [benchReps, setBenchReps] = useState<string>(String(userProfile.benchReps));
 
   const [lowerExercise, setLowerExercise] = useState<LowerBodyBenchmarkType>(
     userProfile.lowerExercise ?? 'squat'
   );
-  const [lowerWeightKg, setLowerWeightKg] = useState(userProfile.lowerWeightKg);
-  const [lowerReps, setLowerReps] = useState(userProfile.lowerReps);
+  const [lowerWeightKg, setLowerWeightKg] = useState<string>(String(userProfile.lowerWeightKg));
+  const [lowerReps, setLowerReps] = useState<string>(String(userProfile.lowerReps));
 
+  const [fieldErrors, setFieldErrors] = useState<Partial<Record<AssessmentFieldKey, boolean>>>({});
+  const [validationMessage, setValidationMessage] = useState<string | null>(null);
   const [savedToast, setSavedToast] = useState(false);
 
   useEffect(() => {
-    setBodyWeightKg(userProfile.bodyWeightKg);
+    setBodyWeightKg(String(userProfile.bodyWeightKg));
     setPullExercise(userProfile.pullExercise ?? 'pullup');
-    setPullupMaxReps(userProfile.pullupMaxReps);
-    setPullAddedWeightKg(userProfile.pullAddedWeightKg ?? 0);
-    setLatPulldownWeightKg(userProfile.latPulldownWeightKg ?? 55);
-    setLatPulldownReps(userProfile.latPulldownReps ?? 10);
+    setPullupMaxReps(String(userProfile.pullupMaxReps));
+    setPullAddedWeightKg(String(userProfile.pullAddedWeightKg ?? 0));
+    setLatPulldownWeightKg(String(userProfile.latPulldownWeightKg ?? 55));
+    setLatPulldownReps(String(userProfile.latPulldownReps ?? 10));
     setPushExercise(userProfile.pushExercise ?? 'barbell_bench');
-    setBenchWeightKg(userProfile.benchWeightKg);
-    setBenchReps(userProfile.benchReps);
+    setBenchWeightKg(String(userProfile.benchWeightKg));
+    setBenchReps(String(userProfile.benchReps));
     setLowerExercise(userProfile.lowerExercise ?? 'squat');
-    setLowerWeightKg(userProfile.lowerWeightKg);
-    setLowerReps(userProfile.lowerReps);
+    setLowerWeightKg(String(userProfile.lowerWeightKg));
+    setLowerReps(String(userProfile.lowerReps));
+    setFieldErrors({});
+    setValidationMessage(null);
   }, [userProfile]);
+
+  const clearFieldError = (key: AssessmentFieldKey) => {
+    setFieldErrors((prev) => {
+      if (!prev[key]) return prev;
+      const next = { ...prev };
+      delete next[key];
+      if (Object.keys(next).length === 0) {
+        setValidationMessage(null);
+      }
+      return next;
+    });
+  };
+
+  const getInputClassName = (key: AssessmentFieldKey, extraWidth = 'w-full') => {
+    const hasError = Boolean(fieldErrors[key]);
+    return `h-10 ${extraWidth} rounded-xl border px-3 text-center text-sm font-bold tabular-nums text-slate-100 focus:outline-none transition ${
+      hasError
+        ? 'border-red-500 ring-1 ring-red-500 bg-red-500/10 focus:border-red-500'
+        : 'border-slate-700 bg-slate-950 focus:border-emerald-500'
+    }`;
+  };
 
   const preview = useMemo(
     () =>
       calculateAssessmentLevels({
-        bodyWeightKg: bodyWeightKg || 75,
+        bodyWeightKg: Math.max(30, parseFieldNumber(bodyWeightKg, 75)),
         pullExercise,
-        pullupMaxReps: Math.max(0, pullupMaxReps || 0),
-        pullAddedWeightKg: Math.max(0, pullAddedWeightKg || 0),
-        latPulldownWeightKg: Math.max(0, latPulldownWeightKg || 0),
-        latPulldownReps: Math.max(0, latPulldownReps || 0),
+        pullupMaxReps: Math.max(0, parseFieldNumber(pullupMaxReps, 0)),
+        pullAddedWeightKg: Math.max(0, parseFieldNumber(pullAddedWeightKg, 0)),
+        latPulldownWeightKg: Math.max(0, parseFieldNumber(latPulldownWeightKg, 0)),
+        latPulldownReps: Math.max(0, parseFieldNumber(latPulldownReps, 0)),
         pushExercise,
-        benchWeightKg: Math.max(0, benchWeightKg || 0),
-        benchReps: Math.max(0, benchReps || 0),
+        benchWeightKg: Math.max(0, parseFieldNumber(benchWeightKg, 0)),
+        benchReps: Math.max(0, parseFieldNumber(benchReps, 0)),
         lowerExercise,
-        lowerWeightKg: Math.max(0, lowerWeightKg || 0),
-        lowerReps: Math.max(0, lowerReps || 0),
+        lowerWeightKg: Math.max(0, parseFieldNumber(lowerWeightKg, 0)),
+        lowerReps: Math.max(0, parseFieldNumber(lowerReps, 0)),
       }),
     [
       bodyWeightKg,
@@ -113,19 +166,49 @@ export function LevelAssessmentForm({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+
+    const nextErrors: Partial<Record<AssessmentFieldKey, boolean>> = {};
+    const checkRequired = (key: AssessmentFieldKey, val: string) => {
+      if (val.trim() === '' || Number.isNaN(Number(val))) {
+        nextErrors[key] = true;
+      }
+    };
+
+    checkRequired('bodyWeightKg', bodyWeightKg);
+    if (pullExercise === 'pullup') {
+      checkRequired('pullupMaxReps', pullupMaxReps);
+      checkRequired('pullAddedWeightKg', pullAddedWeightKg);
+    } else {
+      checkRequired('latPulldownWeightKg', latPulldownWeightKg);
+      checkRequired('latPulldownReps', latPulldownReps);
+    }
+    checkRequired('benchWeightKg', benchWeightKg);
+    checkRequired('benchReps', benchReps);
+    checkRequired('lowerWeightKg', lowerWeightKg);
+    checkRequired('lowerReps', lowerReps);
+
+    if (Object.keys(nextErrors).length > 0) {
+      setFieldErrors(nextErrors);
+      setValidationMessage('비어 있는 필수 항목을 입력해 주세요.');
+      return;
+    }
+
+    setFieldErrors({});
+    setValidationMessage(null);
+
     saveOnboardingAssessment({
-      bodyWeightKg: Math.max(30, bodyWeightKg || 75),
+      bodyWeightKg: Math.max(30, parseFieldNumber(bodyWeightKg, 75)),
       pullExercise,
-      pullupMaxReps: Math.max(0, pullupMaxReps || 0),
-      pullAddedWeightKg: Math.max(0, pullAddedWeightKg || 0),
-      latPulldownWeightKg: Math.max(0, latPulldownWeightKg || 0),
-      latPulldownReps: Math.max(0, latPulldownReps || 0),
+      pullupMaxReps: Math.max(0, Math.round(parseFieldNumber(pullupMaxReps, 0))),
+      pullAddedWeightKg: Math.max(0, parseFieldNumber(pullAddedWeightKg, 0)),
+      latPulldownWeightKg: Math.max(0, parseFieldNumber(latPulldownWeightKg, 0)),
+      latPulldownReps: Math.max(0, Math.round(parseFieldNumber(latPulldownReps, 0))),
       pushExercise,
-      benchWeightKg: Math.max(0, benchWeightKg || 0),
-      benchReps: Math.max(0, benchReps || 0),
+      benchWeightKg: Math.max(0, parseFieldNumber(benchWeightKg, 0)),
+      benchReps: Math.max(0, Math.round(parseFieldNumber(benchReps, 0))),
       lowerExercise,
-      lowerWeightKg: Math.max(0, lowerWeightKg || 0),
-      lowerReps: Math.max(0, lowerReps || 0),
+      lowerWeightKg: Math.max(0, parseFieldNumber(lowerWeightKg, 0)),
+      lowerReps: Math.max(0, Math.round(parseFieldNumber(lowerReps, 0))),
     });
     setSavedToast(true);
     window.setTimeout(() => setSavedToast(false), 2000);
@@ -208,7 +291,7 @@ export function LevelAssessmentForm({
       </div>
 
       {/* Assessment Form */}
-      <form onSubmit={handleSubmit} className="space-y-3">
+      <form onSubmit={handleSubmit} noValidate className="space-y-3">
         {/* Body Weight */}
         <div className="rounded-2xl border border-slate-800 bg-slate-900 p-3 flex items-center justify-between gap-3">
           <div>
@@ -221,14 +304,16 @@ export function LevelAssessmentForm({
           </div>
           <input
             id="lvl-bw"
-            type="number"
+            type="text"
             inputMode="decimal"
-            min={30}
-            max={200}
-            step="0.5"
-            value={bodyWeightKg || ''}
-            onChange={(e) => setBodyWeightKg(parseFloat(e.target.value) || 0)}
-            className="h-10 w-24 shrink-0 rounded-xl border border-slate-700 bg-slate-950 px-3 text-center text-sm font-bold tabular-nums text-slate-100 focus:border-emerald-500 focus:outline-none"
+            value={bodyWeightKg}
+            onChange={(e) => {
+              const next = sanitizeNumericInput(e.target.value, true);
+              setBodyWeightKg(next);
+              if (next.trim() !== '') clearFieldError('bodyWeightKg');
+            }}
+            aria-invalid={Boolean(fieldErrors.bodyWeightKg)}
+            className={getInputClassName('bodyWeightKg', 'w-24 shrink-0')}
           />
         </div>
 
@@ -250,7 +335,17 @@ export function LevelAssessmentForm({
               <button
                 key={type}
                 type="button"
-                onClick={() => setPullExercise(type)}
+                onClick={() => {
+                  setPullExercise(type);
+                  setFieldErrors((prev) => {
+                    const next = { ...prev };
+                    delete next.pullupMaxReps;
+                    delete next.pullAddedWeightKg;
+                    delete next.latPulldownWeightKg;
+                    delete next.latPulldownReps;
+                    return next;
+                  });
+                }}
                 className={`h-9 rounded-xl border px-2 text-xs font-bold transition ${
                   pullExercise === type
                     ? 'border-emerald-500 bg-emerald-500/15 text-emerald-300'
@@ -270,15 +365,16 @@ export function LevelAssessmentForm({
                 </label>
                 <input
                   id="lvl-pull-reps"
-                  type="number"
+                  type="text"
                   inputMode="numeric"
-                  min={0}
-                  max={60}
                   value={pullupMaxReps}
-                  onChange={(e) =>
-                    setPullupMaxReps(Math.max(0, parseInt(e.target.value, 10) || 0))
-                  }
-                  className="h-10 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 text-center text-sm font-bold tabular-nums text-slate-100 focus:border-emerald-500 focus:outline-none"
+                  onChange={(e) => {
+                    const next = sanitizeNumericInput(e.target.value, false);
+                    setPullupMaxReps(next);
+                    if (next.trim() !== '') clearFieldError('pullupMaxReps');
+                  }}
+                  aria-invalid={Boolean(fieldErrors.pullupMaxReps)}
+                  className={getInputClassName('pullupMaxReps')}
                 />
               </div>
               <div>
@@ -287,16 +383,16 @@ export function LevelAssessmentForm({
                 </label>
                 <input
                   id="lvl-pull-add"
-                  type="number"
+                  type="text"
                   inputMode="decimal"
-                  min={0}
-                  max={100}
-                  step="2.5"
                   value={pullAddedWeightKg}
-                  onChange={(e) =>
-                    setPullAddedWeightKg(Math.max(0, parseFloat(e.target.value) || 0))
-                  }
-                  className="h-10 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 text-center text-sm font-bold tabular-nums text-slate-100 focus:border-emerald-500 focus:outline-none"
+                  onChange={(e) => {
+                    const next = sanitizeNumericInput(e.target.value, true);
+                    setPullAddedWeightKg(next);
+                    if (next.trim() !== '') clearFieldError('pullAddedWeightKg');
+                  }}
+                  aria-invalid={Boolean(fieldErrors.pullAddedWeightKg)}
+                  className={getInputClassName('pullAddedWeightKg')}
                 />
               </div>
             </div>
@@ -308,14 +404,16 @@ export function LevelAssessmentForm({
                 </label>
                 <input
                   id="lvl-lat-w"
-                  type="number"
+                  type="text"
                   inputMode="decimal"
-                  min={0}
-                  max={250}
-                  step="2.5"
-                  value={latPulldownWeightKg || ''}
-                  onChange={(e) => setLatPulldownWeightKg(parseFloat(e.target.value) || 0)}
-                  className="h-10 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 text-center text-sm font-bold tabular-nums text-slate-100 focus:border-emerald-500 focus:outline-none"
+                  value={latPulldownWeightKg}
+                  onChange={(e) => {
+                    const next = sanitizeNumericInput(e.target.value, true);
+                    setLatPulldownWeightKg(next);
+                    if (next.trim() !== '') clearFieldError('latPulldownWeightKg');
+                  }}
+                  aria-invalid={Boolean(fieldErrors.latPulldownWeightKg)}
+                  className={getInputClassName('latPulldownWeightKg')}
                 />
               </div>
               <div>
@@ -324,13 +422,16 @@ export function LevelAssessmentForm({
                 </label>
                 <input
                   id="lvl-lat-r"
-                  type="number"
+                  type="text"
                   inputMode="numeric"
-                  min={1}
-                  max={30}
-                  value={latPulldownReps || ''}
-                  onChange={(e) => setLatPulldownReps(parseInt(e.target.value, 10) || 0)}
-                  className="h-10 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 text-center text-sm font-bold tabular-nums text-slate-100 focus:border-emerald-500 focus:outline-none"
+                  value={latPulldownReps}
+                  onChange={(e) => {
+                    const next = sanitizeNumericInput(e.target.value, false);
+                    setLatPulldownReps(next);
+                    if (next.trim() !== '') clearFieldError('latPulldownReps');
+                  }}
+                  aria-invalid={Boolean(fieldErrors.latPulldownReps)}
+                  className={getInputClassName('latPulldownReps')}
                 />
               </div>
             </div>
@@ -378,14 +479,16 @@ export function LevelAssessmentForm({
               </label>
               <input
                 id="lvl-push-w"
-                type="number"
+                type="text"
                 inputMode="decimal"
-                min={0}
-                max={300}
-                step="2.5"
-                value={benchWeightKg || ''}
-                onChange={(e) => setBenchWeightKg(parseFloat(e.target.value) || 0)}
-                className="h-10 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 text-center text-sm font-bold tabular-nums text-slate-100 focus:border-emerald-500 focus:outline-none"
+                value={benchWeightKg}
+                onChange={(e) => {
+                  const next = sanitizeNumericInput(e.target.value, true);
+                  setBenchWeightKg(next);
+                  if (next.trim() !== '') clearFieldError('benchWeightKg');
+                }}
+                aria-invalid={Boolean(fieldErrors.benchWeightKg)}
+                className={getInputClassName('benchWeightKg')}
               />
             </div>
             <div>
@@ -394,13 +497,16 @@ export function LevelAssessmentForm({
               </label>
               <input
                 id="lvl-push-r"
-                type="number"
+                type="text"
                 inputMode="numeric"
-                min={1}
-                max={30}
-                value={benchReps || ''}
-                onChange={(e) => setBenchReps(parseInt(e.target.value, 10) || 0)}
-                className="h-10 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 text-center text-sm font-bold tabular-nums text-slate-100 focus:border-emerald-500 focus:outline-none"
+                value={benchReps}
+                onChange={(e) => {
+                  const next = sanitizeNumericInput(e.target.value, false);
+                  setBenchReps(next);
+                  if (next.trim() !== '') clearFieldError('benchReps');
+                }}
+                aria-invalid={Boolean(fieldErrors.benchReps)}
+                className={getInputClassName('benchReps')}
               />
             </div>
           </div>
@@ -443,14 +549,16 @@ export function LevelAssessmentForm({
               </label>
               <input
                 id="lvl-lower-w"
-                type="number"
+                type="text"
                 inputMode="decimal"
-                min={0}
-                max={600}
-                step="2.5"
-                value={lowerWeightKg || ''}
-                onChange={(e) => setLowerWeightKg(parseFloat(e.target.value) || 0)}
-                className="h-10 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 text-center text-sm font-bold tabular-nums text-slate-100 focus:border-emerald-500 focus:outline-none"
+                value={lowerWeightKg}
+                onChange={(e) => {
+                  const next = sanitizeNumericInput(e.target.value, true);
+                  setLowerWeightKg(next);
+                  if (next.trim() !== '') clearFieldError('lowerWeightKg');
+                }}
+                aria-invalid={Boolean(fieldErrors.lowerWeightKg)}
+                className={getInputClassName('lowerWeightKg')}
               />
             </div>
             <div>
@@ -459,13 +567,16 @@ export function LevelAssessmentForm({
               </label>
               <input
                 id="lvl-lower-r"
-                type="number"
+                type="text"
                 inputMode="numeric"
-                min={1}
-                max={30}
-                value={lowerReps || ''}
-                onChange={(e) => setLowerReps(parseInt(e.target.value, 10) || 0)}
-                className="h-10 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 text-center text-sm font-bold tabular-nums text-slate-100 focus:border-emerald-500 focus:outline-none"
+                value={lowerReps}
+                onChange={(e) => {
+                  const next = sanitizeNumericInput(e.target.value, false);
+                  setLowerReps(next);
+                  if (next.trim() !== '') clearFieldError('lowerReps');
+                }}
+                aria-invalid={Boolean(fieldErrors.lowerReps)}
+                className={getInputClassName('lowerReps')}
               />
             </div>
           </div>
@@ -512,6 +623,16 @@ export function LevelAssessmentForm({
           <p>• 일반 머신·고립 종목은 직전 동일 기구 대비 무게 또는 반복수 1회 갱신 시 내공 경험치가 누적됩니다.</p>
           <p>• 세션당 부위별 11 분수 세트를 초과한 정크 볼륨은 내공 경험치에 반영되지 않습니다.</p>
         </div>
+
+        {validationMessage && (
+          <div
+            role="alert"
+            data-testid="assessment-validation-error"
+            className="rounded-xl border border-red-500/45 bg-red-500/10 px-3 py-2 text-xs font-bold text-red-300"
+          >
+            {validationMessage}
+          </div>
+        )}
 
         {savedToast && (
           <div className="rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-3 py-2 text-xs font-bold text-emerald-300 flex items-center gap-1.5">

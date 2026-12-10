@@ -42,7 +42,7 @@ export function ProfileHeaderBar({ onGoToLevelTab }: ProfileHeaderBarProps) {
   return (
     <header
       data-testid="profile-sticky-level-header"
-      className="sticky top-0 z-40 bg-slate-950 border-b border-slate-800/90 pt-[max(12px,env(safe-area-inset-top))]"
+      className="sticky top-[env(safe-area-inset-top,0px)] z-40 bg-[#090d16] border-b border-slate-800/90 pt-2.5"
     >
       <div className="max-w-md mx-auto px-3.5 pb-2.5">
         <div

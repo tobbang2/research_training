@@ -57,14 +57,21 @@ export default function App() {
   const hasFloatingSubDock = activeTab !== 'workout';
 
   return (
-    <div className="min-h-dvh bg-slate-950 text-zinc-100 flex flex-col">
+    <div className="min-h-dvh bg-[#090d16] text-zinc-100 flex flex-col safe-top">
+      {/* Physical Opaque Top Safe-Area Shield for iOS Dynamic Island / Status Bar */}
+      <div
+        aria-hidden="true"
+        data-testid="ios-safe-area-top-shield"
+        className="safe-area-top-shield"
+      />
+
       {/* Top Safe-Area Protected Opaque Header:
           - ONLY Tab 4 [내 정보·과학] -> [내공 측정] subtab renders the Sticky Level/Wuxia/EXP/Deload Card
           - All other tabs & subtabs stay clean and spacious */}
       {activeTab === 'profile' && profileSub === 'level' ? (
         <ProfileHeaderBar onGoToLevelTab={() => setProfileSub('level')} />
       ) : (
-        <header className="sticky top-0 z-40 bg-slate-950 pt-[max(12px,env(safe-area-inset-top))]">
+        <header className="sticky top-[env(safe-area-inset-top,0px)] z-40 bg-[#090d16]">
           <RestTimerBar />
         </header>
       )}

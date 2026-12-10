@@ -54,6 +54,7 @@ import {
 import { formatSeconds, unlockAudioContext } from '../utils/audioAlert';
 import { ScienceInfoButton } from './ScienceInfoButton';
 import { ProgramPresetModal } from './ProgramPresetModal';
+import { MemoPasteButton, WorkoutMemoImportModal } from './WorkoutMemoImportModal';
 
 function formatShortDate(iso: string): string {
   const d = new Date(iso);
@@ -167,6 +168,12 @@ function SetRow({
             </span>
           )}
           <RirBadge category={category} rir={setLog.rir} minRir={minRir} maxRir={maxRir} />
+          {setLog.memo && (
+            <span className="inline-flex items-center gap-0.5 truncate rounded-md border border-amber-500/35 bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-bold text-amber-300">
+              <Tag className="h-2.5 w-2.5 shrink-0" />
+              {setLog.memo}
+            </span>
+          )}
         </div>
 
         <div className="flex items-center gap-1.5">
@@ -350,6 +357,7 @@ export function WorkoutTab() {
   const updateTrainingMax = useWorkoutStore((s) => s.updateTrainingMax);
 
   const [presetModalOpen, setPresetModalOpen] = useState(false);
+  const [memoModalOpen, setMemoModalOpen] = useState(false);
   const [editingRoutineId, setEditingRoutineId] = useState<string | null>(null);
   const [editingName, setEditingName] = useState('');
 
@@ -436,11 +444,14 @@ export function WorkoutTab() {
           </button>
         </div>
 
-        {/* Contextual Science Quick Guides for Active Workout */}
-        <div className="flex flex-wrap items-center gap-1.5 px-0.5">
-          <ScienceInfoButton guideKey="proximityToFailure" label="RIR 기준 (1–3 RIR)" compact />
-          <ScienceInfoButton guideKey="restIntervals" label="휴식 시간 근거" compact />
-          <ScienceInfoButton guideKey="fractionalSets" label="분수 세트" compact />
+        {/* Contextual Science Quick Guides + Memo Paste Action for Active Workout */}
+        <div className="flex flex-wrap items-center justify-between gap-1.5 px-0.5">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <ScienceInfoButton guideKey="proximityToFailure" label="RIR 기준 (1–3 RIR)" compact />
+            <ScienceInfoButton guideKey="restIntervals" label="휴식 시간 근거" compact />
+            <ScienceInfoButton guideKey="fractionalSets" label="분수 세트" compact />
+          </div>
+          <MemoPasteButton onClick={() => setMemoModalOpen(true)} />
         </div>
 
         {/* Exercise Cards */}
@@ -687,6 +698,12 @@ export function WorkoutTab() {
           <CheckCircle2 className="h-5 w-5" />
           세션 완료 및 경험치 반영 ({completedSets}/{totalSets} 세트)
         </button>
+
+        <WorkoutMemoImportModal
+          open={memoModalOpen}
+          onClose={() => setMemoModalOpen(false)}
+          activeSession={activeSession}
+        />
       </div>
     );
   }
@@ -743,20 +760,23 @@ export function WorkoutTab() {
           </div>
         )}
 
-        {/* Quick Actions: Science Guides + Preset Picker */}
+        {/* Quick Actions: Science Guides + Memo Paste + Preset Picker */}
         <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap gap-1.5">
             <ScienceInfoButton guideKey="sessionVolumeCap" label="세션 11세트 상한" compact />
             <ScienceInfoButton guideKey="proximityToFailure" label="RIR 가이드" compact />
           </div>
-          <button
-            type="button"
-            onClick={() => setPresetModalOpen(true)}
-            className="inline-flex items-center gap-1 rounded-xl border border-emerald-500/35 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-bold text-emerald-300 active:scale-95"
-          >
-            <BookMarked className="h-3 w-3" />
-            12종 프리셋
-          </button>
+          <div className="flex items-center gap-1.5">
+            <MemoPasteButton onClick={() => setMemoModalOpen(true)} />
+            <button
+              type="button"
+              onClick={() => setPresetModalOpen(true)}
+              className="inline-flex items-center gap-1 rounded-xl border border-emerald-500/35 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-bold text-emerald-300 active:scale-95"
+            >
+              <BookMarked className="h-3 w-3" />
+              12종 프리셋
+            </button>
+          </div>
         </div>
       </div>
 
@@ -1019,6 +1039,13 @@ export function WorkoutTab() {
       <ProgramPresetModal
         open={presetModalOpen}
         onClose={() => setPresetModalOpen(false)}
+      />
+
+      <WorkoutMemoImportModal
+        open={memoModalOpen}
+        onClose={() => setMemoModalOpen(false)}
+        activeSession={null}
+        defaultRoutineId={nextCyclicId ?? routines[0]?.id}
       />
     </div>
   );

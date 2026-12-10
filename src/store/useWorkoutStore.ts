@@ -103,6 +103,20 @@ export interface SetLog {
   rir: number;
   completed: boolean;
   completedAt?: string;
+  memo?: string;
+}
+
+export interface MemoImportEntryInput {
+  sessionExerciseId?: string;
+  cardId?: string;
+  fallbackName: string;
+  addToSessionIfMissing: boolean;
+  sets: Array<{
+    weight: number;
+    reps: number;
+    rir: number;
+    memo?: string;
+  }>;
 }
 
 export interface ExerciseLog extends ExerciseEquipmentSpec {
@@ -782,11 +796,12 @@ export interface WorkoutStoreState {
     sessionId: string,
     exerciseId: string,
     setId: string,
-    patch: Partial<Pick<SetLog, 'weight' | 'reps' | 'rir'>>
+    patch: Partial<Pick<SetLog, 'weight' | 'reps' | 'rir' | 'memo'>>
   ) => void;
   toggleSetComplete: (sessionId: string, exerciseId: string, setId: string) => void;
   addSetToExercise: (sessionId: string, exerciseId: string) => void;
   removeSetFromExercise: (sessionId: string, exerciseId: string, setId: string) => void;
+  applyParsedMemoToSession: (sessionId: string, entries: MemoImportEntryInput[]) => number;
   finishSession: (sessionId: string) => void;
   reopenSession: (sessionId: string) => void;
   deleteSession: (sessionId: string) => void;
@@ -1454,6 +1469,135 @@ export const useWorkoutStore = create<WorkoutStoreState>()(
                 }
           ),
         })),
+
+      applyParsedMemoToSession: (sessionId, entries) => {
+        const state = get();
+        const session = state.sessions.find((s) => s.id === sessionId);
+        if (!session || entries.length === 0) return 0;
+
+        const nowIso = new Date().toISOString();
+        const nextExercises = session.exercises.map((ex) => ({
+          ...ex,
+          sets: [...ex.sets],
+        }));
+        let appliedCount = 0;
+
+        for (const entry of entries) {
+          if (entry.sets.length === 0) continue;
+
+          const builtSets: SetLog[] = entry.sets.map((st) => ({
+            id: createId('set'),
+            weight: Math.max(0, Number.isFinite(st.weight) ? st.weight : 0),
+            reps: Math.max(1, Math.round(Number.isFinite(st.reps) ? st.reps : 1)),
+            rir: Math.max(0, Math.min(6, Math.round(Number.isFinite(st.rir) ? st.rir : 2))),
+            completed: true,
+            completedAt: nowIso,
+            memo: st.memo?.trim() || undefined,
+          }));
+
+          // 1. Match existing exercise in active session
+          const existingIdx = entry.sessionExerciseId
+            ? nextExercises.findIndex((ex) => ex.exerciseId === entry.sessionExerciseId)
+            : -1;
+
+          if (existingIdx >= 0) {
+            nextExercises[existingIdx] = {
+              ...nextExercises[existingIdx],
+              sets: builtSets,
+            };
+            appliedCount += 1;
+            continue;
+          }
+
+          // 2. If not in session, optionally add from exerciseDeck or as a new exercise
+          if (!entry.addToSessionIfMissing) continue;
+
+          const matchedCard = entry.cardId
+            ? state.exerciseDeck.find((c) => c.id === entry.cardId)
+            : undefined;
+
+          if (matchedCard) {
+            const rule = EXERCISE_CATEGORY_RULES[matchedCard.category];
+            nextExercises.push({
+              exerciseId: createId('memo_ex'),
+              exerciseName: matchedCard.name,
+              category: matchedCard.category,
+              primaryMuscle: matchedCard.primaryMuscle,
+              secondaryMuscles: [...matchedCard.secondaryMuscles],
+              targetRepRange: matchedCard.targetRepRange,
+              restSeconds: matchedCard.restSeconds,
+              targetRirMin: rule.recommendedRirMin,
+              targetRirMax: rule.recommendedRirMax,
+              isOtherGymMachine: false,
+              resistanceType:
+                matchedCard.resistanceType ?? inferDefaultResistanceType(matchedCard.name),
+              weightUnit: matchedCard.weightUnit ?? 'kg',
+              isUnilateral: Boolean(matchedCard.isUnilateral),
+              unilateralMode: matchedCard.unilateralMode ?? 'per_side',
+              machineBrand: matchedCard.machineBrand,
+              note: matchedCard.note,
+              sets: builtSets,
+            });
+            appliedCount += 1;
+          } else {
+            const fallbackName = entry.fallbackName.trim() || '메모 추가 종목';
+            const resType = inferDefaultResistanceType(fallbackName);
+            const isIso =
+              resType === 'cable' ||
+              /컬|익스텐션|레이즈|플라이|카프|푸시다운|푸쉬다운/.test(fallbackName);
+            const category: ExerciseCategory = isIso ? 'isolation' : 'compound';
+            const rule = EXERCISE_CATEGORY_RULES[category];
+            const inferredMuscle: MuscleGroupId = /삼두|푸시다운|푸쉬다운|트라이셉스|오버익스텐션/.test(
+              fallbackName
+            )
+              ? 'triceps'
+              : /이두|컬/.test(fallbackName)
+              ? 'biceps'
+              : /어깨|레터럴|사레레|숄더|오버헤드프레스/.test(fallbackName)
+              ? 'side_delts'
+              : /턱걸이|풀업|친업|로우|랫풀|등/.test(fallbackName)
+              ? 'back'
+              : /스쿼트|레그프레스|레그익스텐션|하체/.test(fallbackName)
+              ? 'quads'
+              : /데드|레그컬|햄스트링/.test(fallbackName)
+              ? 'hamstrings'
+              : /힙|둔근/.test(fallbackName)
+              ? 'glutes'
+              : /카프|종아리/.test(fallbackName)
+              ? 'calves'
+              : 'chest';
+
+            nextExercises.push({
+              exerciseId: createId('memo_ex'),
+              exerciseName: fallbackName,
+              category,
+              primaryMuscle: inferredMuscle,
+              secondaryMuscles: [],
+              targetRepRange: '8-12',
+              restSeconds: rule.defaultRestSeconds,
+              targetRirMin: rule.recommendedRirMin,
+              targetRirMax: rule.recommendedRirMax,
+              isOtherGymMachine: false,
+              resistanceType: resType,
+              weightUnit: 'kg',
+              isUnilateral: false,
+              unilateralMode: 'per_side',
+              sets: builtSets,
+            });
+            appliedCount += 1;
+          }
+        }
+
+        if (appliedCount > 0) {
+          set((prev) => ({
+            sessions: prev.sessions.map((s) =>
+              s.id !== sessionId ? s : { ...s, exercises: nextExercises }
+            ),
+          }));
+        }
+
+        return appliedCount;
+      },
 
       finishSession: (sessionId) => {
         const state = get();
